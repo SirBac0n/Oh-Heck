@@ -1,0 +1,10 @@
+{
+  "name": "Oh Heck Companion",
+  "short_name": "Oh Heck",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0f1f1a",
+  "theme_color": "#0f1f1a",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
