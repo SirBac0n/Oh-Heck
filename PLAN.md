@@ -135,5 +135,99 @@ CI (GitHub Actions): lint, type-check, tests with coverage thresholds, build.
 5. Round screen (trump, turn order, bids, tricks, dead tricks) — **done**
 6. Scoreboard + leader indicator + edit past rounds — **done**
 7. End screen (co-winners, bid stats, rematch), wake lock, PWA manifest + service worker — **done**
-8. Playwright end-to-end tests — next
-9. Polish ideas — game history, larger-text mode, haptics/sound on submit
+8. GitHub Pages deploy (tests must pass before publishing) — **done**
+9. Player history & shared stats — see section 9 (phase 1 done; phase 2 next)
+10. Playwright end-to-end tests
+11. Polish ideas — larger-text mode, haptics/sound on submit
+
+## 9. Player history and a shared history across devices
+
+**Goal:** several people record games on their own devices (tablet, phones, laptops) into one
+shared family history, and anyone in the group can see history and stats on any device.
+Live multi-device editing of a single game is out of scope for now (see 9.8).
+
+### 9.1 Principles
+
+- **Local-first.** A game in progress never needs the network. Each device keeps a full local
+  copy of the group's history (IndexedDB) and works offline.
+- **Finished games are the unit of sync.** A game is recorded on one device; when finished it is
+  saved locally and queued for upload. The live-scoring code is unchanged.
+- **Stats are computed on the device** from the game list with pure functions (`src/stats/`).
+  The server is plain storage with access rules; no server-side logic.
+- **Built for multiple groups from day one.** Every record carries a `groupId`; nothing in the
+  code assumes "the" group. One family group at launch; a group switcher later.
+- **IDs are UUIDs made on the device**, so offline devices never collide.
+
+### 9.2 Identity: players vs. users
+
+- **Player** = a name on a scoreboard inside one group (no account needed — Grandma, kids).
+  `{ id, groupId, name, emoji?, mergedInto, userId? }`
+- **User** = a signed-in person (phase 2+). Roles per group: *owner*, *scorekeeper*, *viewer*.
+- Games reference players by **id**; names are also stored on the game as a snapshot.
+  Renaming or merging a player never breaks old games.
+- **Guests** can play without a profile and are left out of stats.
+- **Merging** duplicates (two devices both create "Grandma") sets `mergedInto`; stats follow it.
+- Later: a user can **claim** players in several groups to get a personal cross-group profile.
+
+### 9.3 Data model (same shape locally and in Supabase)
+
+```
+groups        id, name, house_rules (JSON), invite_code
+memberships   group_id, user_id, role (owner | scorekeeper | viewer)
+players       id, group_id, name, emoji, merged_into, user_id?, created_at,
+              version, updated_at, deleted_at
+games         id, group_id, recorded_by?, played_at, ended_early,
+              data (Game JSON incl. playerIds), version, updated_at, deleted_at
+```
+
+`version` + `updated_at` + soft-delete `deleted_at` exist from phase 1 so sync needs no migration.
+
+### 9.4 Sync design (phase 3)
+
+- **Outbox** of local changes, each tagged with the version it was based on.
+- **Push:** conditional update — accepted only if the server version still matches.
+- **Pull:** "rows changed since my last sync" using server-assigned timestamps (immune to
+  device clock skew).
+- **Merge rule** (shared with backup import): higher version wins; same version → later
+  `updated_at`; deletes are tombstones that sync like edits.
+- **Conflicts** (two devices edited the same old game offline): the second push is rejected;
+  the device shows both versions and the user chooses. Nothing is silently overwritten.
+
+### 9.5 Accounts and access (phase 2)
+
+- Supabase email magic-link sign-in; the owner shares an invite link / QR code.
+- Row-level security: read requires membership; create game requires scorekeeper/owner; edit
+  requires being the recorder or owner. The public anon key is then safe on GitHub Pages.
+- Signed-out use still works locally; joining a group uploads the device's history.
+
+### 9.6 Stats
+
+- Per player: games, wins (shared wins counted separately), win %, average / best / worst
+  score, exact-bid % (overall and by hand size), overbid vs underbid misses, zero-bid success,
+  longest streak of made bids, recent scores.
+- Leaderboard across players; head-to-head, records, ratings later.
+- Games ended early count for bidding stats but not for wins/scores.
+- Scores only compare under the same scoring rules (filter added later).
+
+### 9.7 Testing
+
+- Unit: stats, merge rule, player resolution (merges), backup import — pure functions.
+- Repository tests against an in-memory store and IndexedDB (`fake-indexeddb`).
+- Phase 3: outbox against a fake server; local Supabase for RLS policy tests; Playwright with
+  two browser contexts as two devices (both offline → both online → identical history).
+
+### 9.8 Phases
+
+1. **Local foundation (no cloud)** — **done**
+   - Player profiles with UUIDs; saved-player roster on the setup screen; guests — done
+   - Finished games saved to IndexedDB automatically (undo takes them back out); history
+     screen + game detail + delete — done
+   - Stats module; players leaderboard + player profile page; rename and merge players — done
+   - Backup export / import (JSON) using the shared merge rule — done
+   - Note: until a group switcher exists, a restored backup goes into the device's group
+2. **Supabase:** tables, RLS, magic-link sign-in, family group, invites, roles; RLS tests — *next*
+   (first check that the networks you'll use can reach supabase.co)
+3. **Sync:** outbox, pull changes, versioned push, conflict screen; sync indicator
+4. **Multi-device polish:** owner tools (remove member, change roles), sync-now button
+5. **Later:** claim players → personal cross-group profile; group switcher; live viewing of
+   the game in progress; live shared games (every player bids from their phone)

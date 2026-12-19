@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createGame } from './game';
+import { newId } from './id';
 import {
   HOUSE_RULES,
   maxAllowedHandSize,
@@ -67,13 +68,35 @@ describe('validateSetup', () => {
   });
 });
 
+describe('newId', () => {
+  it('makes unique v4 UUIDs, with a fallback when crypto.randomUUID is missing', () => {
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+    expect(newId()).toMatch(uuid);
+    expect(new Set(Array.from({ length: 50 }, newId)).size).toBe(50);
+    const original = crypto.randomUUID;
+    Object.defineProperty(crypto, 'randomUUID', { value: undefined, configurable: true });
+    try {
+      const ids = Array.from({ length: 50 }, newId);
+      ids.forEach((id) => expect(id).toMatch(uuid));
+      expect(new Set(ids).size).toBe(50);
+    } finally {
+      Object.defineProperty(crypto, 'randomUUID', { value: original, configurable: true });
+    }
+  });
+});
+
 describe('createGame', () => {
+  it('stores profile ids per seat', () => {
+    expect(createGame(['A', 'B', 'C'], 0, HOUSE_RULES, 1, 'g', ['p1', null, 'p3']).playerIds).toEqual(['p1', null, 'p3']);
+  });
+
   it('trims names and copies rules', () => {
     const game = createGame([' Seth ', 'Mom', 'Dad'], 2, HOUSE_RULES, 1000);
     expect(game.players).toEqual(['Seth', 'Mom', 'Dad']);
     expect(game.rules).not.toBe(HOUSE_RULES);
+    expect(game.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(game.playerIds).toEqual([null, null, null]);
     expect(game).toMatchObject({
-      id: 'game-1000',
       firstDealer: 2,
       currentRound: 0,
       status: 'playing',

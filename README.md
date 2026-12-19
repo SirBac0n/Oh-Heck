@@ -3,6 +3,14 @@
 A tablet-first scorekeeper for the card game Oh Heck. One tablet sits on the table and handles
 trump, bids, tricks, scoring, and the scoreboard. See [PLAN.md](PLAN.md) for the full design.
 
+## Features
+
+- Bids, tricks and scoring for Oh Heck (Oh Hell) with configurable house rules
+- Tablet-sized scoreboard, full-screen while a hand is played, readable with up to 10 players
+- Saved players, automatic game history, and per-player stats (wins, scores, bids made by
+  hand size, streaks), with backup export / import
+- Works offline and installs to the home screen (PWA)
+
 ## Getting started
 
 Requires Node.js 22+.
@@ -38,6 +46,9 @@ open that address and use **Add to Home Screen** to install it; it keeps working
 src/
   engine/       Pure rules engine (no React): round sequence, turn order,
                 validation, scoring, standings. 100% test coverage.
+  history/      Saved players and finished games: IndexedDB storage, merge rule
+                (shared by backup import and future sync), backup export/import
+  stats/        Pure functions: per-player stats and leaderboard
   state/        Reducer (all game actions + undo), localStorage persistence, wake lock
   components/   Setup, round panel (trump / turn order / bids / tricks),
                 scoreboard, edit-round dialog, end screen

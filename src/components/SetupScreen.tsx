@@ -10,11 +10,17 @@ import {
   type MissScoring,
   type RoundSequence,
 } from '../engine';
+import type { PlayerProfile } from '../history/types';
 
 interface Props {
   initialPlayers?: string[];
+  /** Which of the initial players are guests (no saved profile). */
+  initialGuests?: boolean[];
   initialRules?: HouseRules;
-  onStart: (players: string[], firstDealer: number, rules: HouseRules) => void;
+  /** Saved players to pick from (already filtered to active ones). */
+  savedPlayers?: PlayerProfile[];
+  /** `guests[i]` is true when seat i plays without a saved profile. */
+  onStart: (players: string[], firstDealer: number, rules: HouseRules, guests: boolean[]) => void;
 }
 
 const SEQUENCES: { value: RoundSequence; label: string }[] = [
@@ -30,8 +36,11 @@ const MISS: { value: MissScoring; label: string }[] = [
   { value: 'minus-per-trick', label: 'Minus N per trick off' },
 ];
 
-export function SetupScreen({ initialPlayers, initialRules = HOUSE_RULES, onStart }: Props) {
+export function SetupScreen({ initialPlayers, initialGuests, initialRules = HOUSE_RULES, savedPlayers = [], onStart }: Props) {
   const [players, setPlayers] = useState<string[]>(initialPlayers ?? ['', '', '', '']);
+  const [guests, setGuests] = useState<boolean[]>(
+    initialGuests ?? (initialPlayers ?? ['', '', '', '']).map(() => false),
+  );
   const [firstDealer, setFirstDealer] = useState(0);
   const [rules, setRules] = useState<HouseRules>(initialRules);
   const [showRules, setShowRules] = useState(false);
@@ -42,21 +51,45 @@ export function SetupScreen({ initialPlayers, initialRules = HOUSE_RULES, onStar
 
   const setName = (i: number, name: string) =>
     setPlayers((ps) => ps.map((p, j) => (j === i ? name : p)));
-  const move = (i: number, delta: number) =>
-    setPlayers((ps) => {
-      const next = [...ps];
-      const j = i + delta;
-      [next[i], next[j]] = [next[j] as string, next[i] as string];
-      return next;
-    });
-  const remove = (i: number) => setPlayers((ps) => ps.filter((_, j) => j !== i));
-  const add = () => setPlayers((ps) => [...ps, '']);
+  const swap = <T,>(list: T[], i: number, j: number): T[] => {
+    const next = [...list];
+    [next[i], next[j]] = [next[j] as T, next[i] as T];
+    return next;
+  };
+  const move = (i: number, delta: number) => {
+    setPlayers((ps) => swap(ps, i, i + delta));
+    setGuests((gs) => swap(gs, i, i + delta));
+  };
+  const remove = (i: number) => {
+    setPlayers((ps) => ps.filter((_, j) => j !== i));
+    setGuests((gs) => gs.filter((_, j) => j !== i));
+  };
+  const add = () => {
+    setPlayers((ps) => [...ps, '']);
+    setGuests((gs) => [...gs, false]);
+  };
+  const toggleGuest = (i: number) => setGuests((gs) => gs.map((g, j) => (j === i ? !g : g)));
+
+  const taken = new Set(players.map((p) => p.trim().toLowerCase()));
+  const available = savedPlayers.filter((p) => !taken.has(p.name.toLowerCase()));
+  const isSaved = (name: string) => savedPlayers.some((p) => p.name.toLowerCase() === name.trim().toLowerCase());
+  /** Put a saved player in the first empty seat, or a new seat at the end. */
+  const pick = (name: string) => {
+    const empty = players.findIndex((p) => p.trim() === '');
+    if (empty >= 0) {
+      setName(empty, name);
+      setGuests((gs) => gs.map((g, j) => (j === empty ? false : g)));
+    } else if (players.length < MAX_PLAYERS) {
+      setPlayers((ps) => [...ps, name]);
+      setGuests((gs) => [...gs, false]);
+    }
+  };
   const update = <K extends keyof HouseRules>(key: K, value: HouseRules[K]) =>
     setRules((r) => ({ ...r, [key]: value }));
 
   const start = () => {
     setSubmitted(true);
-    if (validation.ok) onStart(players, dealer, rules);
+    if (validation.ok) onStart(players, dealer, rules, guests);
   };
 
   const presetKey =
@@ -66,14 +99,22 @@ export function SetupScreen({ initialPlayers, initialRules = HOUSE_RULES, onStar
   return (
     <main className="setup">
       <header className="setup-header">
-        <h1>
-          Oh Heck <span className="accent">Companion</span>
-        </h1>
+        <h1>New game</h1>
         <p className="muted">Enter players in seat order, going clockwise around the table.</p>
       </header>
 
       <section className="panel" aria-labelledby="players-heading">
         <h2 id="players-heading">Players</h2>
+        {available.length > 0 && (
+          <div className="roster" role="group" aria-label="Saved players">
+            <span className="muted small-text">Tap to add:</span>
+            {available.map((p) => (
+              <button key={p.id} type="button" className="chip-button" onClick={() => pick(p.name)}>
+                + {p.name}
+              </button>
+            ))}
+          </div>
+        )}
         <ol className="player-list">
           {players.map((name, i) => (
             <li key={i} className="player-row">
@@ -85,6 +126,22 @@ export function SetupScreen({ initialPlayers, initialRules = HOUSE_RULES, onStar
                 onChange={(e) => setName(i, e.target.value)}
                 maxLength={16}
               />
+              <button
+                type="button"
+                className={`chip-button guest-toggle ${guests[i] ? 'selected' : ''}`}
+                aria-pressed={!!guests[i]}
+                aria-label={`${name || `Player ${i + 1}`} is a guest`}
+                title={
+                  guests[i]
+                    ? "Guest: this game won't count toward anyone's stats"
+                    : name.trim() && !isSaved(name)
+                      ? 'Will be saved as a new player'
+                      : 'Saved player'
+                }
+                onClick={() => toggleGuest(i)}
+              >
+                {guests[i] ? 'Guest' : !name.trim() ? 'Guest?' : isSaved(name) ? 'Saved' : 'New'}
+              </button>
               <button
                 type="button"
                 className={`chip-button ${dealer === i ? 'selected' : ''}`}

@@ -44,8 +44,13 @@ export interface Round {
 
 export interface Game {
   id: string;
-  /** Player names in seat (clockwise) order. */
+  /** Player names in seat (clockwise) order (a snapshot; profiles may be renamed later). */
   players: string[];
+  /**
+   * Saved player profile id for each seat, or null for a guest. Missing on games saved
+   * before player profiles existed.
+   */
+  playerIds?: (string | null)[];
   /** Seat index of the first round's dealer. */
   firstDealer: number;
   rules: HouseRules;

@@ -1,11 +1,17 @@
-import { useEffect, useReducer, useState } from 'react';
+import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { EditRoundDialog } from './components/EditRoundDialog';
 import { EndScreen } from './components/EndScreen';
+import { GameDetailScreen, HistoryScreen } from './components/HistoryScreen';
+import { NavBar, type MainView } from './components/NavBar';
+import { PlayerProfileScreen, PlayersScreen } from './components/PlayersScreen';
 import { PlayingBar } from './components/PlayingBar';
 import { RoundPanel } from './components/RoundPanel';
 import { DENSE_FROM, LeaderBanner, Scoreboard } from './components/Scoreboard';
 import { SetupScreen } from './components/SetupScreen';
 import type { Game, HouseRules } from './engine';
+import { HistoryProvider, useHistory } from './history/HistoryContext';
+import { createRepository, type HistoryRepository } from './history/repository';
+import { activePlayers } from './history/service';
 import { gameReducer, type AppState } from './state/gameReducer';
 import { loadState, saveState } from './state/storage';
 import { useWakeLock } from './state/useWakeLock';
@@ -13,55 +19,140 @@ import { useWakeLock } from './state/useWakeLock';
 interface Props {
   /** Starting state; defaults to whatever is saved on this device. */
   initial?: AppState;
+  /** Where game history is stored; defaults to IndexedDB on this device. */
+  repository?: HistoryRepository;
 }
 
 interface Prefill {
   players: string[];
+  guests: boolean[];
   rules: HouseRules;
 }
 
-export default function App({ initial }: Props) {
+export default function App({ initial, repository }: Props) {
+  const repo = useMemo(() => repository ?? createRepository(), [repository]);
+  return (
+    <HistoryProvider repository={repo}>
+      <Main initial={initial} />
+    </HistoryProvider>
+  );
+}
+
+function Main({ initial }: { initial?: AppState }) {
   const [state, dispatch] = useReducer(gameReducer, initial, (i) => i ?? loadState());
   const [prefill, setPrefill] = useState<Prefill | null>(null);
   const [viewScoreboard, setViewScoreboard] = useState(false);
+  const [view, setView] = useState<MainView>('play');
+  const [openGameId, setOpenGameId] = useState<string | null>(null);
+  const [openPlayerId, setOpenPlayerId] = useState<string | null>(null);
+  const history = useHistory();
   const game = state.game;
 
   useEffect(() => saveState(state), [state]);
-  useWakeLock(game?.status === 'playing');
+  useWakeLock(game?.status === 'playing' && view === 'play');
+
+  // Save finished games to history; take a game back out if "undo" reopens it.
+  // Latest history API without re-running the effect below on every history reload.
+  const historyRef = useRef(history);
+  useEffect(() => {
+    historyRef.current = history;
+  });
+  const previous = useRef<{ id: string; status: Game['status'] } | null>(null);
+  useEffect(() => {
+    if (!history.ready) return;
+    const prev = previous.current;
+    if (game?.status === 'finished') void historyRef.current.recordGame(game);
+    else if (game && prev?.id === game.id && prev.status === 'finished') void historyRef.current.unrecordGame(game.id);
+    previous.current = game ? { id: game.id, status: game.status } : null;
+  }, [game, history.ready]);
+
+  const navigate = (next: MainView) => {
+    setView(next);
+    setOpenGameId(null);
+    setOpenPlayerId(null);
+  };
+  const playLabel = !game ? 'New game' : game.status === 'playing' ? 'Back to game' : 'Results';
+  const nav = <NavBar current={view} onNavigate={navigate} playLabel={playLabel} />;
+
+  if (view === 'history') {
+    const record = history.games.find((r) => r.id === openGameId && r.deletedAt === null);
+    return (
+      <>
+        {nav}
+        {record ? (
+          <GameDetailScreen record={record} onBack={() => setOpenGameId(null)} />
+        ) : (
+          <HistoryScreen onOpenGame={setOpenGameId} />
+        )}
+      </>
+    );
+  }
+
+  if (view === 'players') {
+    const player = history.players.find((p) => p.id === openPlayerId);
+    const record = history.games.find((r) => r.id === openGameId && r.deletedAt === null);
+    return (
+      <>
+        {nav}
+        {record ? (
+          <GameDetailScreen record={record} onBack={() => setOpenGameId(null)} />
+        ) : player ? (
+          <PlayerProfileScreen player={player} onBack={() => setOpenPlayerId(null)} onOpenGame={setOpenGameId} />
+        ) : (
+          <PlayersScreen onOpenPlayer={setOpenPlayerId} />
+        )}
+      </>
+    );
+  }
 
   if (!game) {
     return (
-      <SetupScreen
-        initialPlayers={prefill?.players}
-        initialRules={prefill?.rules}
-        onStart={(players, firstDealer, rules) =>
-          dispatch({ type: 'START_GAME', players, firstDealer, rules })
-        }
-      />
+      <>
+        {nav}
+        <SetupScreen
+          initialPlayers={prefill?.players}
+          initialGuests={prefill?.guests}
+          initialRules={prefill?.rules}
+          savedPlayers={activePlayers(history.players)}
+          onStart={(players, firstDealer, rules, guests) => {
+            void history.resolvePlayers(players, guests).then((playerIds) =>
+              dispatch({ type: 'START_GAME', players, firstDealer, rules, playerIds }),
+            );
+          }}
+        />
+      </>
     );
   }
 
   const newPlayers = () => {
-    setPrefill({ players: game.players, rules: game.rules });
+    setPrefill({
+      players: game.players,
+      guests: game.players.map((_, i) => game.playerIds?.[i] === null),
+      rules: game.rules,
+    });
     setViewScoreboard(false);
     dispatch({ type: 'NEW_GAME' });
   };
 
   if (game.status === 'finished' && !viewScoreboard) {
     return (
-      <EndScreen
-        game={game}
-        onShowScoreboard={() => setViewScoreboard(true)}
-        onNewGame={newPlayers}
-        onRematch={() =>
-          dispatch({
-            type: 'START_GAME',
-            players: game.players,
-            firstDealer: (game.firstDealer + 1) % game.players.length,
-            rules: game.rules,
-          })
-        }
-      />
+      <>
+        {nav}
+        <EndScreen
+          game={game}
+          onShowScoreboard={() => setViewScoreboard(true)}
+          onNewGame={newPlayers}
+          onRematch={() =>
+            dispatch({
+              type: 'START_GAME',
+              players: game.players,
+              playerIds: game.playerIds,
+              firstDealer: (game.firstDealer + 1) % game.players.length,
+              rules: game.rules,
+            })
+          }
+        />
+      </>
     );
   }
 

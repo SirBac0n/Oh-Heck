@@ -21,7 +21,14 @@ export const MAX_HISTORY = 100;
 export const initialState: AppState = { game: null, history: [], error: null };
 
 export type Action =
-  | { type: 'START_GAME'; players: string[]; firstDealer: number; rules: HouseRules; now?: number }
+  | {
+      type: 'START_GAME';
+      players: string[];
+      firstDealer: number;
+      rules: HouseRules;
+      playerIds?: (string | null)[];
+      now?: number;
+    }
   | { type: 'SET_TRUMP'; suit: Suit }
   | { type: 'SET_BID'; seat: number; bid: number | null }
   | { type: 'CONFIRM_BIDS' }
@@ -65,7 +72,7 @@ function reject(state: AppState, error: string): AppState {
 export function gameReducer(state: AppState, action: Action): AppState {
   if (action.type === 'START_GAME') {
     return {
-      game: createGame(action.players, action.firstDealer, action.rules, action.now),
+      game: createGame(action.players, action.firstDealer, action.rules, action.now, undefined, action.playerIds),
       history: [],
       error: null,
     };
