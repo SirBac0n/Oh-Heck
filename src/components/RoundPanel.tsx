@@ -209,8 +209,10 @@ function TrickEntry({ game, round, dispatch }: Props & { round: Round }) {
           const made = t === round.bids[seat];
           return (
             <li key={seat} className={`trick-row ${made ? 'made' : 'missed'}`}>
-              <span className="trick-name">{game.players[seat]}</span>
-              <span className="trick-bid">bid {round.bids[seat]}</span>
+              <span className="trick-who">
+                <span className="trick-name">{game.players[seat]}</span>
+                <span className="trick-bid">bid {round.bids[seat]}</span>
+              </span>
               <button
                 type="button"
                 className="step-button"
@@ -232,7 +234,10 @@ function TrickEntry({ game, round, dispatch }: Props & { round: Round }) {
               >
                 +
               </button>
-              <span className="made-badge">{made ? '✓ made' : '✗ missed'}</span>
+              <span className="made-badge" aria-label={made ? 'made' : 'missed'}>
+                {made ? '✓' : '✗'}
+                <span className="made-text">{made ? ' made' : ' missed'}</span>
+              </span>
             </li>
           );
         })}

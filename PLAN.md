@@ -108,7 +108,13 @@ Safety: undo always visible, confirmations on destructive actions, any past roun
 - **Trump indicator** — large coloured suit symbol in the round header.
 - **Round header** — "Round 6 of 10 · 5 cards · Dealer: Alex".
 - **End screen** — final standings, co-winners, exact-bid %.
-- Screen Wake Lock so the tablet doesn't sleep; dark theme; ≥56px tap targets.
+- Screen Wake Lock so the tablet doesn't sleep; dark theme; ≥56px tap targets (48px on phones).
+- **Phones:** below 600px wide the setup rows stack (name above its controls), the game's
+  top buttons share one row, trick rows show the bid under the name with a ✓/✗ icon, the
+  leaderboard hides Games/Avg columns, and the scoreboard scrolls sideways with names and
+  totals pinned and the current round scrolled into view. Short (sideways) screens get a
+  compact header. Content stays clear of notches (safe-area insets) and the game screen
+  uses the dynamic viewport height so the browser bar never hides the buttons.
 
 ## 7. Testing
 
@@ -137,8 +143,9 @@ CI (GitHub Actions): lint, type-check, tests with coverage thresholds, build.
 7. End screen (co-winners, bid stats, rematch), wake lock, PWA manifest + service worker — **done**
 8. GitHub Pages deploy (tests must pass before publishing) — **done**
 9. Player history & shared stats — see section 9 (phase 1 done; phase 2 next)
-10. Playwright end-to-end tests
-11. Polish ideas — larger-text mode, haptics/sound on submit
+10. Mobile-friendly layout (phones portrait and landscape, notch safe areas) — **done**
+11. Playwright end-to-end tests
+12. Polish ideas — larger-text mode, haptics/sound on submit
 
 ## 9. Player history and a shared history across devices
 

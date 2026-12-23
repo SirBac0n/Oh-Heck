@@ -7,6 +7,7 @@ trump, bids, tricks, scoring, and the scoreboard. See [PLAN.md](PLAN.md) for the
 
 - Bids, tricks and scoring for Oh Heck (Oh Hell) with configurable house rules
 - Tablet-sized scoreboard, full-screen while a hand is played, readable with up to 10 players
+- Works on phones too (portrait and landscape)
 - Saved players, automatic game history, and per-player stats (wins, scores, bids made by
   hand size, streaks), with backup export / import
 - Works offline and installs to the home screen (PWA)

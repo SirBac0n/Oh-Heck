@@ -9,6 +9,17 @@ function winsText(s: PlayerStats): string {
   return s.sharedWins > 0 ? `${s.wins} + ${s.sharedWins} shared` : String(s.wins);
 }
 
+/** Wins with the shared count; the word "shared" hides on phones to save width. */
+function WinsCell({ s }: { s: PlayerStats }) {
+  if (s.sharedWins === 0) return <>{s.wins}</>;
+  return (
+    <>
+      {s.wins} + {s.sharedWins}
+      <span className="wins-shared-label"> shared</span>
+    </>
+  );
+}
+
 function round1(n: number | null): string {
   return n === null ? '–' : String(Math.round(n * 10) / 10);
 }
@@ -35,10 +46,14 @@ export function PlayersScreen({ onOpenPlayer }: { onOpenPlayer: (playerId: strin
               <tr>
                 <th scope="col">#</th>
                 <th scope="col">Player</th>
-                <th scope="col">Games</th>
+                <th scope="col" className="col-wide">
+                  Games
+                </th>
                 <th scope="col">Wins</th>
                 <th scope="col">Win %</th>
-                <th scope="col">Avg score</th>
+                <th scope="col" className="col-wide">
+                  Avg score
+                </th>
                 <th scope="col">Bids made</th>
               </tr>
             </thead>
@@ -51,10 +66,12 @@ export function PlayersScreen({ onOpenPlayer }: { onOpenPlayer: (playerId: strin
                       {s.name}
                     </button>
                   </th>
-                  <td>{s.games}</td>
-                  <td>{winsText(s)}</td>
+                  <td className="col-wide">{s.games}</td>
+                  <td>
+                    <WinsCell s={s} />
+                  </td>
                   <td>{percent(s.winRate)}</td>
-                  <td>{round1(s.averageScore)}</td>
+                  <td className="col-wide">{round1(s.averageScore)}</td>
                   <td>{percent(s.exactRate)}</td>
                 </tr>
               ))}

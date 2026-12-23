@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { leaders, scoreSheet, standings, type Game, type Round } from '../engine';
 import { SUIT_NAME, SUIT_SYMBOL, suitColorClass } from './suits';
 
@@ -20,11 +21,37 @@ export function Scoreboard({ game, onEditRound, large = false }: Props) {
   const totals = sheet.at(-1)?.totals ?? game.players.map(() => 0);
   const current = game.status === 'playing' ? game.rounds[game.currentRound] : undefined;
 
+  // On narrow screens the board scrolls sideways: keep the current round in view.
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const currentHeadRef = useRef<HTMLTableCellElement>(null);
+  const focusIndex = current?.index ?? sheet.at(-1)?.round.index ?? 0;
+  useEffect(() => {
+    const wrap = wrapRef.current;
+    const head = currentHeadRef.current;
+    if (!wrap || !head || wrap.scrollWidth <= wrap.clientWidth) return;
+    // Show as many earlier rounds as fit, starting on a whole column right after the
+    // pinned names, so no half-cut column peeks out beside them.
+    const cells = [...wrap.querySelectorAll<HTMLElement>('thead th')];
+    const nameWidth = cells[0]?.offsetWidth ?? 0;
+    const totalWidth = cells.at(-1)?.offsetWidth ?? 0;
+    const room = wrap.clientWidth - nameWidth - totalWidth;
+    const rounds = cells.slice(1, -1);
+    const end = head.offsetLeft + head.offsetWidth;
+    const first = rounds.find((c) => end - c.offsetLeft <= room) ?? head;
+    wrap.scrollLeft = Math.max(0, first.offsetLeft - nameWidth);
+    // Fine-tune with on-screen positions (handles fractional column widths).
+    const nameCell = cells[0];
+    if (nameCell) {
+      wrap.scrollLeft += first.getBoundingClientRect().left - nameCell.getBoundingClientRect().right;
+    }
+  }, [focusIndex, game.players.length]);
+
   const columnClass = (round: Round) =>
     byRound.has(round.index) ? 'done' : current?.index === round.index ? 'current' : 'future';
 
   return (
     <div
+      ref={wrapRef}
       className={`scoreboard-wrap ${large ? 'expanded' : ''} ${large && game.players.length >= DENSE_FROM ? 'dense' : ''}`}
       style={{ '--rows': game.players.length } as React.CSSProperties}
     >
@@ -35,7 +62,12 @@ export function Scoreboard({ game, onEditRound, large = false }: Props) {
               Player
             </th>
             {game.rounds.map((round) => (
-              <th key={round.index} scope="col" className={`round-head ${columnClass(round)}`}>
+              <th
+                key={round.index}
+                ref={round.index === focusIndex ? currentHeadRef : undefined}
+                scope="col"
+                className={`round-head ${columnClass(round)}`}
+              >
                 <RoundLabel round={round} editable={byRound.has(round.index) && !!onEditRound} onEdit={onEditRound} />
               </th>
             ))}

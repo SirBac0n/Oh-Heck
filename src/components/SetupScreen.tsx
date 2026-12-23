@@ -149,7 +149,14 @@ export function SetupScreen({ initialPlayers, initialGuests, initialRules = HOUS
                 aria-label={`${name || `Player ${i + 1}`} deals first`}
                 onClick={() => setFirstDealer(i)}
               >
-                {dealer === i ? 'Deals first' : 'Dealer?'}
+                {dealer === i ? (
+                  <>
+                    <span className="label-long">Deals first</span>
+                    <span className="label-short">Dealer</span>
+                  </>
+                ) : (
+                  'Dealer?'
+                )}
               </button>
               <button type="button" className="icon-button" aria-label={`Move player ${i + 1} up`} disabled={i === 0} onClick={() => move(i, -1)}>
                 ↑
