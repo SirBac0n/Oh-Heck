@@ -5,6 +5,7 @@ import { GameDetailScreen, HistoryScreen } from './components/HistoryScreen';
 import { NavBar, type MainView } from './components/NavBar';
 import { PlayerProfileScreen, PlayersScreen } from './components/PlayersScreen';
 import { PlayingBar } from './components/PlayingBar';
+import { PracticeScreen } from './components/PracticeScreen';
 import { RoundPanel } from './components/RoundPanel';
 import { DENSE_FROM, LeaderBanner, Scoreboard } from './components/Scoreboard';
 import { SetupScreen } from './components/SetupScreen';
@@ -73,6 +74,15 @@ function Main({ initial }: { initial?: AppState }) {
   };
   const playLabel = !game ? 'New game' : game.status === 'playing' ? 'Back to game' : 'Results';
   const nav = <NavBar current={view} onNavigate={navigate} playLabel={playLabel} />;
+
+  if (view === 'practice') {
+    return (
+      <>
+        {nav}
+        <PracticeScreen />
+      </>
+    );
+  }
 
   if (view === 'history') {
     const record = history.games.find((r) => r.id === openGameId && r.deletedAt === null);

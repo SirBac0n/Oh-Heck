@@ -22,6 +22,7 @@ describe('house rules preset', () => {
       missScoring: 'zero',
       missPenaltyPerTrick: 10,
       hookRule: false,
+      trumpMustBeBroken: true,
     });
     expect(PRESETS.house!.rules).toBe(HOUSE_RULES);
   });

@@ -8,6 +8,7 @@ trump, bids, tricks, scoring, and the scoreboard. See [PLAN.md](PLAN.md) for the
 - Bids, tricks and scoring for Oh Heck (Oh Hell) with configurable house rules
 - Tablet-sized scoreboard, full-screen while a hand is played, readable with up to 10 players
 - Works on phones too (portrait and landscape)
+- **Practice mode:** play the actual card game against 2–9 computer players
 - Saved players, automatic game history, and per-player stats (wins, scores, bids made by
   hand size, streaks), with backup export / import
 - Works offline and installs to the home screen (PWA)
@@ -50,6 +51,9 @@ src/
   history/      Saved players and finished games: IndexedDB storage, merge rule
                 (shared by backup import and future sync), backup export/import
   stats/        Pure functions: per-player stats and leaderboard
+  cards/        Card-play rules for online play: deck, shuffle, deal, legal plays,
+                tricks (cancelling, dead tricks, trump broken), bots
+  practice/     Single-player practice game against bots
   state/        Reducer (all game actions + undo), localStorage persistence, wake lock
   components/   Setup, round panel (trump / turn order / bids / tricks),
                 scoreboard, edit-round dialog, end screen

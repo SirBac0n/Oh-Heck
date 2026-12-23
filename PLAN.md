@@ -145,6 +145,7 @@ CI (GitHub Actions): lint, type-check, tests with coverage thresholds, build.
 9. Player history & shared stats — see section 9 (phase 1 done; phase 2 next)
 10. Mobile-friendly layout (phones portrait and landscape, notch safe areas) — **done**
 11. Playwright end-to-end tests
+    - Online play (cards dealt to each player's device) — see section 10 (planned)
 12. Polish ideas — larger-text mode, haptics/sound on submit
 
 ## 9. Player history and a shared history across devices
@@ -238,3 +239,89 @@ games         id, group_id, recorded_by?, played_at, ended_early,
 4. **Multi-device polish:** owner tools (remove member, change roles), sync-now button
 5. **Later:** claim players → personal cross-group profile; group switcher; live viewing of
    the game in progress; live shared games (every player bids from their phone)
+
+## 10. Online play (planned)
+
+**Goal:** play the actual card game online — every player gets their own hand on their own
+device — while reusing the existing rules engine, scoring, scoreboard, history and stats.
+
+### 10.1 Architecture
+
+- **The server is in charge of the game (hidden information).** It shuffles, deals, and sends
+  each player only their own hand. Clients send moves ("play 7♥"); the server checks them
+  (your turn? holding that card? following suit?), applies them, and broadcasts the result.
+  Clients only display — they never decide anything.
+- **Hosting:** the app stays on GitHub Pages. Game rooms run on **Cloudflare Durable Objects
+  (or PartyKit)** — one stateful object per room holding the deck and hands, with WebSockets.
+  **Supabase** handles sign-in, groups and history (section 9). Alternatives considered:
+  Colyseus on Fly.io/Render (more to operate), Supabase Realtime or Firebase alone (hidden hands
+  would still need server functions for dealing and checking moves).
+- **Shared rules code:** card-play rules are pure TypeScript used by the server (authoritative)
+  and the client (to dim cards you can't legally play). Same scoring code as today.
+
+### 10.2 Card-play rules (house rules)
+
+| Rule | Decision | Setting |
+|---|---|---|
+| Deck | 2 decks (104 cards), shuffled with a seeded generator (replayable in tests) | `decks` |
+| Deal / trump | Deal as today; turn up the next card for trump; no trump if none left | existing |
+| Who leads | Left of the dealer leads trick 1; the trick winner leads the next | — |
+| Following suit | Must follow the suit led if able; otherwise play anything | — |
+| Leading trump | Only after trump has been **broken** | `trumpMustBeBroken` (default on) |
+| Breaking trump | Any trump played in an earlier trick breaks it — **even if it was cancelled, and even in a dead trick** | — |
+| Only trump in hand | May lead trump even if not yet broken | — |
+| Identical cards | Cancel in pairs from the outside in: the first with the last, the second with the second-to-last; with an odd number the middle one counts (so 2 cancel, with 3 the second counts, 4 all cancel). With 2 decks there are only two copies of any card, so in practice two identical cards cancel each other. | — |
+| Suit led | Set by the first card played and **stays the same even if that card is cancelled** | — |
+| Winning a trick | Highest surviving trump; if none, highest surviving card of the suit led | — |
+| No surviving trump or led-suit card | The **highest remaining card** of any suit wins (e.g. the led card is cancelled and everyone else was off-suit); equal ranks → the card played first — *tie rule to confirm* | — |
+| Dead trick | Only when **every** card is cancelled → nobody wins it; **the player who led it leads the next trick** | — |
+| 1-card round | Played normally (no "blind" variant) | — |
+| Scoring | Unchanged (10 + tricks for an exact bid, 0 for a miss; house-rule options apply) | existing |
+
+Dead tricks are now detected automatically (no manual dead-trick button needed online).
+
+### 10.3 Pieces to build
+
+- **Card-play engine:** deck, shuffle, deal, legal plays, trick resolution (cancelling, dead
+  tricks), trump-broken tracking, next leader, round end → existing scoring.
+- **Bots:** simple bidding and play for empty seats, players who leave, and testing.
+- **Game server:** rooms with join codes/links, seats, start game, moves, reconnecting to the
+  same seat after a dropped connection, a bot taking over when someone leaves, rematch;
+  finished games saved to the group's history.
+- **Play screen:** your sorted hand with unplayable cards dimmed, the table (current trick,
+  whose turn, trump card, bids), tap to bid / tap to play, deal and trick animations, the
+  existing scoreboard alongside; lobby screens (create, invite, waiting room).
+- **Accounts:** Supabase sign-in from section 9; guests can join any room by link without one.
+
+### 10.4 Testing
+
+- Unit + property tests for card play: every card is played exactly once; illegal plays are
+  always rejected; each trick has exactly one winner or is dead; trump-broken rules; the
+  pairing rule; dead-trick leader; scores match the existing scoring.
+- Simulate thousands of bot-only games with random seeds to catch rare edge cases.
+- Server tests: join/leave, reconnect mid-trick, simultaneous moves, out-of-turn moves,
+  a client trying to play a card it doesn't hold.
+- Playwright with several browser contexts playing one game together.
+
+### 10.5 Phases
+
+1. Card-play engine + bots, offline (milestone: single player vs. bots) — **done**
+   - `src/cards/`: deck, seeded shuffle, deal, legal plays, trick resolution, round state,
+     bots; 2,000 random bot-only rounds per test run check the invariants
+   - `src/practice/` + **Practice** tab: play the real card game against 2–9 bots on one
+     device (saved between visits; doesn't count toward stats)
+2. Game server: rooms, dealing, moves, reconnecting — tested with bots in the other seats — *next*
+3. Play screen + lobby: real players online
+4. Sign-in + history: online games feed the shared stats (with section 9 phase 2)
+5. Polish: animations, sounds, emoji reactions, rematch
+
+### 10.6 Decisions
+
+- **Player leaves mid-game:** a bot takes over their seat immediately; if they reconnect, they
+  take the seat back (with the bot's tricks and bids so far kept).
+- **Turn timers:** none — turns have no time limit.
+- **Joining:** anyone with the room link can join **without an account** (as a guest); signing
+  in is only needed to have the game count toward saved players and shared stats.
+- **Two separate modes:** *table mode* (real cards, one tablet keeps score — today's app) and
+  *online mode* (digital cards, everyone on their own device). Both feed the same history and
+  stats. No shared "table display" screen and no pass-and-play.

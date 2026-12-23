@@ -1,4 +1,4 @@
-export type MainView = 'play' | 'history' | 'players';
+export type MainView = 'play' | 'practice' | 'history' | 'players';
 
 interface Props {
   current: MainView;
@@ -9,6 +9,7 @@ interface Props {
 
 const TABS: { view: MainView; label?: string }[] = [
   { view: 'play' },
+  { view: 'practice', label: 'Practice' },
   { view: 'history', label: 'History' },
   { view: 'players', label: 'Players' },
 ];

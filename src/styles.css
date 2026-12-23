@@ -1183,6 +1183,292 @@ td.missed .cell-detail {
   display: none;
 }
 
+
+/* ---------- Practice (card play vs bots) ---------- */
+.page.narrow {
+  max-width: 640px;
+}
+.practice-setup {
+  display: grid;
+  gap: 4px;
+}
+.practice-setup .primary {
+  margin-top: 12px;
+}
+.practice {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 12px 16px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.practice-bar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 8px 14px;
+  flex-wrap: wrap;
+}
+.practice-info {
+  flex: 1;
+  min-width: 200px;
+}
+.practice-info .round-title {
+  font-size: 1.3rem;
+}
+.practice-trump {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.practice-trump .playing-card {
+  width: 46px;
+  height: 64px;
+  font-size: 0.9rem;
+}
+.no-trump {
+  font-weight: 800;
+  color: var(--muted);
+  padding: 18px 6px;
+}
+.practice-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.playing-card {
+  --card-w: 56px;
+  width: var(--card-w);
+  height: calc(var(--card-w) * 1.42);
+  min-height: 0;
+  padding: 4px 0 0;
+  border-radius: 8px;
+  background: #f6f1e4;
+  border: 1px solid #d8cfb8;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  line-height: 1;
+  font-weight: 800;
+  flex-shrink: 0;
+  transition:
+    transform 0.12s ease,
+    opacity 0.12s ease;
+}
+.playing-card.suit-red {
+  color: #c4122f;
+}
+.playing-card.suit-dark {
+  color: #1d1d1f;
+}
+.pc-rank {
+  font-size: 1.15em;
+}
+.pc-suit {
+  font-size: 1.6em;
+  margin-top: 2px;
+}
+.playing-card.dim {
+  opacity: 0.35;
+}
+button.playing-card:not(:disabled):hover,
+button.playing-card:not(:disabled):focus-visible {
+  transform: translateY(-6px);
+}
+button.playing-card:disabled {
+  cursor: default;
+}
+button.playing-card:disabled:not(.dim) {
+  opacity: 1;
+}
+
+.seats {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+}
+.seat {
+  background: var(--panel);
+  border: 2px solid var(--line);
+  border-radius: 12px;
+  padding: 8px 10px;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas:
+    'name card'
+    'score card';
+  gap: 2px 8px;
+  align-items: center;
+}
+.seat.you {
+  border-style: dashed;
+}
+.seat.turn {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(233, 185, 73, 0.35);
+}
+.seat.won {
+  border-color: var(--made);
+  background: var(--made-bg);
+}
+.seat-name {
+  grid-area: name;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.seat-player {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.seat-name .tag {
+  margin-left: 0;
+}
+.seat-score {
+  grid-area: score;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+.seat-card {
+  grid-area: card;
+}
+.seat-card .playing-card {
+  --card-w: 44px;
+  font-size: 0.85rem;
+}
+.card-slot {
+  display: block;
+  width: 50px;
+  height: 71px;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+}
+.trick-status {
+  text-align: center;
+  font-size: 1.15rem;
+  font-weight: 700;
+  min-height: 1.6em;
+}
+.trick-status .link-button {
+  font-size: inherit;
+  text-align: center;
+}
+.your-hand {
+  display: grid;
+  gap: 12px;
+}
+.hand-cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+  padding-top: 8px;
+}
+.hand-cards .playing-card {
+  --card-w: 76px;
+  font-size: 1.2rem;
+}
+.hand-cards {
+  margin-top: 8px;
+}
+.seat-card .playing-card {
+  --card-w: 50px;
+}
+.round-summary {
+  display: grid;
+  gap: 12px;
+}
+.summary-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.summary-list li {
+  display: grid;
+  grid-template-columns: 1fr auto 3.5em;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 10px;
+}
+.summary-list li.made {
+  background: var(--made-bg);
+}
+.summary-list li.missed {
+  background: var(--miss-bg);
+}
+.summary-points {
+  font-weight: 800;
+  text-align: right;
+}
+.dialog.wide {
+  width: min(1000px, 100%);
+}
+@media (max-width: 600px) {
+  .practice {
+    padding: 8px 8px 20px;
+    gap: 8px;
+  }
+  .practice-bar {
+    padding: 6px 10px;
+    gap: 8px 10px;
+  }
+  .practice-info .round-title {
+    font-size: 1.1rem;
+  }
+  .practice-actions {
+    width: 100%;
+  }
+  .practice-actions button {
+    flex: 1;
+    min-height: 40px;
+  }
+  .seats {
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .seat {
+    padding: 6px 8px;
+  }
+  .seat-score {
+    font-size: 0.78rem;
+  }
+  .seat-card .playing-card {
+    --card-w: 36px;
+    font-size: 0.75rem;
+  }
+  .card-slot {
+    width: 36px;
+    height: 51px;
+  }
+  .trick-status {
+    font-size: 1rem;
+  }
+  .hand-cards {
+    gap: 6px;
+  }
+  .hand-cards .playing-card {
+    --card-w: 52px;
+    font-size: 0.95rem;
+  }
+}
+
 /* ================= Phones ================= */
 @media (max-width: 600px) {
   :root {
@@ -1205,7 +1491,9 @@ td.missed .cell-detail {
   }
   .nav-tab {
     flex: 1;
-    padding: 0 6px;
+    padding: 0 4px;
+    white-space: nowrap;
+    font-size: 0.9rem;
   }
 
   .setup,

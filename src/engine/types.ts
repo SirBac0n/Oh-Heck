@@ -19,6 +19,11 @@ export interface HouseRules {
   missPenaltyPerTrick: number;
   /** Dealer may not bid the number that makes total bids equal the cards dealt. */
   hookRule: boolean;
+  /**
+   * Online play: trump can't be led until a trump has been played on an earlier trick (unless the
+   * leader holds only trump). Missing on games saved before online play existed → treated as on.
+   */
+  trumpMustBeBroken?: boolean;
 }
 
 /**

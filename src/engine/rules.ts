@@ -13,6 +13,7 @@ export const HOUSE_RULES: HouseRules = {
   missScoring: 'zero',
   missPenaltyPerTrick: 10,
   hookRule: false,
+  trumpMustBeBroken: true,
 };
 
 export const PRESETS: Record<string, { label: string; rules: HouseRules }> = {

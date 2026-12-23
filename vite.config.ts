@@ -18,6 +18,8 @@ export default defineConfig({
         'src/state/**': { statements: 90, branches: 85, functions: 90, lines: 90 },
         'src/history/**': { statements: 95, branches: 90, functions: 95, lines: 95 },
         'src/stats/**': { statements: 95, branches: 85, functions: 95, lines: 95 },
+        'src/cards/**': { statements: 97, branches: 92, functions: 100, lines: 97 },
+        'src/practice/**': { statements: 95, branches: 90, functions: 95, lines: 95 },
       },
     },
   },
