@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { maxAllowedHandSize, scoreRound, standings, winners } from '../engine';
 import { cardId, rankLabel, sameCard, sortHand } from '../cards/deck';
 import { gameServerUrl, NAME_KEY, RoomConnection, SERVER_KEY, type ConnectionState } from '../online/connection';
@@ -111,17 +111,37 @@ function OnlineEntry({ name, setName, onOpen }: { name: string; setName: (n: str
   );
 }
 
+/** What the screens can do with the room (forwarded to whichever connection is open). */
+interface RoomActions {
+  send: RoomConnection['send'];
+  join: RoomConnection['join'];
+  leave: RoomConnection['leave'];
+}
+
+/**
+ * Open the room's connection for as long as the screen is showing. The connection is created
+ * inside the effect (not during render), so React's StrictMode — which sets screens up twice in
+ * development — closes the first one and opens a fresh one instead of reusing a closed one.
+ */
 function useConnection(code: string, connect: (code: string) => RoomConnection) {
-  const connection = useMemo(() => connect(code), [code, connect]);
-  const [state, setState] = useState<ConnectionState>(connection.current);
+  const current = useRef<RoomConnection | null>(null);
+  const [state, setState] = useState<ConnectionState>({ status: 'connecting', view: null, error: null });
+  const [actions] = useState<RoomActions>(() => ({
+    send: (m) => current.current?.send(m),
+    join: (name) => current.current?.join(name),
+    leave: () => current.current?.leave(),
+  }));
   useEffect(() => {
-    const off = connection.subscribe(setState);
+    const c = connect(code);
+    current.current = c;
+    const off = c.subscribe(setState);
     return () => {
       off();
-      connection.close();
+      c.close();
+      if (current.current === c) current.current = null;
     };
-  }, [connection]);
-  return { connection, state };
+  }, [code, connect]);
+  return { connection: actions, state };
 }
 
 function OnlineRoom({
@@ -189,7 +209,7 @@ function Lobby({
   view: RoomView;
   name: string;
   setName: (n: string) => void;
-  connection: RoomConnection;
+  connection: RoomActions;
   onLeave: () => void;
 }) {
   const isHost = view.you !== null && view.you === view.hostSeat;
@@ -307,7 +327,7 @@ function Lobby({
   );
 }
 
-function OnlineTable({ view, connection, onLeave }: { view: RoomView; connection: RoomConnection; onLeave: () => void }) {
+function OnlineTable({ view, connection, onLeave }: { view: RoomView; connection: RoomActions; onLeave: () => void }) {
   const game = view.game!;
   const hand = view.hand!;
   const you = view.you!;
@@ -494,7 +514,7 @@ function RoundResults({ view }: { view: RoomView }) {
   );
 }
 
-function OnlineResults({ view, connection, onLeave }: { view: RoomView; connection: RoomConnection; onLeave: () => void }) {
+function OnlineResults({ view, connection, onLeave }: { view: RoomView; connection: RoomActions; onLeave: () => void }) {
   const game = view.game!;
   const champs = winners(game);
   const rows = standings(game);

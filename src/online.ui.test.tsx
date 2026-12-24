@@ -1,3 +1,4 @@
+import { StrictMode } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -20,7 +21,10 @@ function inMemoryServer() {
     const room = rooms.get(code)!;
     const conn: Connection = {
       id: `ui${id++}`,
-      send: (m: ServerMessage) => queueMicrotask(() => socket.onmessage?.({ data: JSON.stringify(m) })),
+      send: (m: ServerMessage) =>
+        queueMicrotask(() => {
+          if (socket.readyState === 1) socket.onmessage?.({ data: JSON.stringify(m) });
+        }),
     };
     const socket: SocketLike = {
       readyState: 0,
@@ -34,6 +38,7 @@ function inMemoryServer() {
       onclose: null,
     };
     queueMicrotask(() => {
+      if (socket.readyState === 3) return; // closed before it opened, like a real WebSocket
       socket.readyState = 1;
       socket.onopen?.({});
       room.connect(conn);
@@ -66,6 +71,24 @@ async function act(user: User) {
 }
 
 describe('online play', () => {
+  it('stays connected under React StrictMode (the dev server sets up each screen twice)', async () => {
+    const user = userEvent.setup();
+    const server = inMemoryServer();
+    render(
+      <StrictMode>
+        <App initial={initialState} repository={new MemoryRepository()} connectOnline={server.connect} />
+      </StrictMode>,
+    );
+    await user.click(screen.getByRole('button', { name: 'Online' }));
+    await user.type(screen.getByLabelText('Your name'), 'Seth');
+    await user.click(screen.getByRole('button', { name: 'Start a new game' }));
+    await screen.findByRole('heading', { name: /^Game / });
+    expect(screen.queryByText('Disconnected.')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Join game' }));
+    expect(await screen.findByText('(you)')).toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
   it('starts a game, fills seats with computer players, plays it out and offers a rematch', async () => {
     const user = userEvent.setup();
     const server = inMemoryServer();
