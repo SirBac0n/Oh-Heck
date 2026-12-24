@@ -1,7 +1,8 @@
-# Oh Heck Companion
+# Oh Heck
 
-A tablet-first scorekeeper for the card game Oh Heck. One tablet sits on the table and handles
-trump, bids, tricks, scoring, and the scoreboard. See [PLAN.md](PLAN.md) for the full design.
+Oh Heck (Oh Hell) for your family: a tablet scorekeeper for games played with real cards, plus
+the card game itself — practice against computer players, or play online with everyone on their
+own device. See [PLAN.md](PLAN.md) for the full design.
 
 ## Features
 

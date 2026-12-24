@@ -40,6 +40,7 @@ export interface GameRecord extends SyncFields {
   createdAt: number;
 }
 
+// Kept from the app's old name so backups made before the rename can still be restored.
 export const BACKUP_APP = 'oh-heck-companion';
 export const BACKUP_SCHEMA = 1;
 

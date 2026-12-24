@@ -220,8 +220,8 @@ describe('backup', () => {
 
   it('rejects files that are not backups', () => {
     expect(() => parseBackup('nope')).toThrow("isn't JSON");
-    expect(() => parseBackup('{"app":"other"}')).toThrow("isn't an Oh Heck Companion backup");
-    expect(() => parseBackup('null')).toThrow("isn't an Oh Heck Companion backup");
+    expect(() => parseBackup('{"app":"other"}')).toThrow("isn't an Oh Heck backup");
+    expect(() => parseBackup('null')).toThrow("isn't an Oh Heck backup");
     const base = { app: 'oh-heck-companion', groups: [], players: [], games: [] };
     expect(() => parseBackup(JSON.stringify({ ...base, schema: 2 }))).toThrow('newer version');
     expect(() => parseBackup(JSON.stringify(base))).toThrow('newer version');

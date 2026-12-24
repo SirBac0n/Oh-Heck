@@ -1,6 +1,7 @@
 import type { AppState } from './gameReducer';
 import { initialState } from './gameReducer';
 
+// Kept from the app's old name (Oh Heck Companion) so a game in progress survives the rename.
 export const STORAGE_KEY = 'oh-heck-companion:v1';
 /** Undo history kept across reloads (the rest is dropped to keep storage small). */
 export const PERSISTED_HISTORY = 30;

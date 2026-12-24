@@ -81,6 +81,7 @@ export function nextRound(state: PracticeState, now: number = Date.now()): Pract
   return { ...state, hand, game: syncRound(advanced, hand), error: null };
 }
 
+// Kept from the app's old name so a practice game in progress survives the rename.
 export const PRACTICE_KEY = 'oh-heck-companion:practice:v1';
 
 export function savePractice(state: PracticeState | null, storage: Storage = localStorage): void {

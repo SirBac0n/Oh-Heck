@@ -1,4 +1,7 @@
-# Oh Heck Companion — Implementation Plan
+# Oh Heck — Implementation Plan
+
+*(Formerly "Oh Heck Companion". Saved-data names inside the app still say
+`oh-heck-companion` on purpose, so existing games, history and backups keep working.)*
 
 A tablet-first web app (PWA) that sits on the table during a game of Oh Heck and handles
 bidding entry, trick entry, scoring, and the scoreboard. It does **not** track individual cards.

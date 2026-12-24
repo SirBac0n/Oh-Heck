@@ -16,7 +16,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
-    console.error('Oh Heck Companion crashed:', error, info.componentStack);
+    console.error('Oh Heck crashed:', error, info.componentStack);
   }
 
   private startOver = () => {

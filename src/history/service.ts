@@ -165,7 +165,7 @@ export function parseBackup(text: string): Backup {
   }
   const b = data as Partial<Backup>;
   if (!b || b.app !== BACKUP_APP || !Array.isArray(b.groups) || !Array.isArray(b.players) || !Array.isArray(b.games)) {
-    throw new Error("That file isn't an Oh Heck Companion backup.");
+    throw new Error("That file isn't an Oh Heck backup.");
   }
   if (typeof b.schema !== 'number' || b.schema > BACKUP_SCHEMA) {
     throw new Error('This backup was made by a newer version of the app. Update the app and try again.');

@@ -51,6 +51,7 @@ interface HistoryDB extends DBSchema {
   games: { key: string; value: GameRecord; indexes: { byGroup: string } };
 }
 
+// Kept from the app's old name (Oh Heck Companion) so history already saved on devices still loads.
 export const DB_NAME = 'oh-heck-companion';
 const DB_VERSION = 1;
 

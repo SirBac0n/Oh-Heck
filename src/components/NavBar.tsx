@@ -19,7 +19,7 @@ export function NavBar({ current, onNavigate, playLabel }: Props) {
   return (
     <nav className="nav-bar" aria-label="Main">
       <span className="nav-title">
-        Oh Heck <span className="accent">Companion</span>
+        Oh <span className="accent">Heck</span>
       </span>
       <div className="nav-tabs">
         {TABS.map(({ view, label }) => (
