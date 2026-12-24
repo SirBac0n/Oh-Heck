@@ -4,5 +4,6 @@ import { cleanup } from '@testing-library/react';
 
 afterEach(() => {
   cleanup();
-  localStorage.clear();
+  // Server tests run without a browser (no localStorage).
+  if (typeof localStorage !== 'undefined') localStorage.clear();
 });

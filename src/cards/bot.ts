@@ -8,6 +8,9 @@ import { currentWinner } from './trick';
  * seat, take over for someone who left, and drive simulation tests.
  */
 
+/** Names for computer players. */
+export const BOT_NAMES = ['Ada', 'Bix', 'Cleo', 'Dex', 'Echo', 'Finn', 'Gus', 'Hal', 'Iris'];
+
 /** Rough chance that one card wins a trick. */
 function cardValue(card: Card, state: HandState): number {
   const isTrump = card.suit === state.trump;

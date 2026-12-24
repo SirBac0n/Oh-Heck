@@ -1,0 +1,412 @@
+import { createGame, HOUSE_RULES, maxAllowedHandSize, newId, type Game, type HouseRules } from '../engine';
+import { BOT_NAMES, botBid, botPlay } from '../cards/bot';
+import { dealRound, syncRound } from '../cards/game';
+import { IllegalMove, legalPlays, placeBid, playCard, type HandState } from '../cards/hand';
+import {
+  MAX_SEATS,
+  MIN_SEATS,
+  type ClientMessage,
+  type PublicHand,
+  type RoomPhase,
+  type RoomView,
+  type ServerMessage,
+} from './protocol';
+
+/** One open WebSocket, however the host platform represents it. */
+export interface Connection {
+  id: string;
+  send(message: ServerMessage): void;
+}
+
+/** Time source and timers, injected so tests can run the clock by hand. */
+export interface RoomClock {
+  now(): number;
+  /** Run `fn` after `ms`; returns a function that cancels it. */
+  schedule(fn: () => void, ms: number): () => void;
+}
+
+export interface RoomOptions {
+  clock?: RoomClock;
+  random?: () => number;
+  /** How long a bot "thinks" before moving. */
+  botDelay?: number;
+  /** How long a finished trick stays on the table. */
+  trickPause?: number;
+  /** How long the round results show before the next deal. */
+  roundPause?: number;
+}
+
+interface Seat {
+  name: string;
+  kind: 'human' | 'bot';
+  /** Secret that lets a player reclaim this seat after a dropped connection. */
+  token: string | null;
+  /** Connection currently controlling the seat (null: disconnected → a bot plays for them). */
+  connId: string | null;
+}
+
+const realClock: RoomClock = {
+  now: () => Date.now(),
+  schedule: (fn, ms) => {
+    const t = setTimeout(fn, ms);
+    return () => clearTimeout(t);
+  },
+};
+
+/**
+ * One online game: the server's source of truth. It deals, holds every hand, checks each move
+ * with the shared card rules, lets bots play empty or abandoned seats, and sends each player a
+ * view containing only their own cards.
+ */
+export class GameRoom {
+  readonly code: string;
+  private phase: RoomPhase = 'lobby';
+  private seats: Seat[] = [];
+  private hostSeat: number | null = null;
+  private rules: HouseRules = { ...HOUSE_RULES };
+  private game: Game | null = null;
+  private hand: HandState | null = null;
+  private seed = 0;
+  private showingTrickUntil: number | null = null;
+  private nextRoundAt: number | null = null;
+  private cancelTimer: (() => void) | null = null;
+  private readonly conns = new Map<string, Connection>();
+  private readonly clock: RoomClock;
+  private readonly random: () => number;
+  private readonly botDelay: number;
+  private readonly trickPause: number;
+  private readonly roundPause: number;
+
+  constructor(code: string, options: RoomOptions = {}) {
+    this.code = code;
+    this.clock = options.clock ?? realClock;
+    this.random = options.random ?? Math.random;
+    this.botDelay = options.botDelay ?? 900;
+    this.trickPause = options.trickPause ?? 1600;
+    this.roundPause = options.roundPause ?? 6000;
+  }
+
+  /** True when nobody is connected (the host platform may discard the room). */
+  get empty(): boolean {
+    return this.conns.size === 0;
+  }
+
+  connect(conn: Connection): void {
+    this.conns.set(conn.id, conn);
+    // Until they join, a new connection can watch the lobby (to see who's there).
+    conn.send({ type: 'state', view: this.viewFor(null) });
+  }
+
+  disconnect(conn: Connection): void {
+    this.conns.delete(conn.id);
+    const seat = this.seatOf(conn);
+    if (seat === null) return;
+    this.seats[seat]!.connId = null;
+    this.passHostIfGone();
+    this.changed();
+  }
+
+  receive(conn: Connection, message: ClientMessage): void {
+    try {
+      this.handle(conn, message);
+    } catch (e) {
+      if (e instanceof IllegalMove || e instanceof RoomError) {
+        conn.send({ type: 'error', message: e.message });
+        return;
+      }
+      throw e;
+    }
+  }
+
+  /** Stop timers (the host platform is shutting the room down). */
+  close(): void {
+    this.cancelTimer?.();
+    this.cancelTimer = null;
+  }
+
+  // ---------------------------------------------------------------- messages
+
+  private handle(conn: Connection, msg: ClientMessage): void {
+    switch (msg.type) {
+      case 'join':
+        return this.join(conn, msg.name, msg.token);
+      case 'leave':
+        return this.leave(conn);
+      case 'addBot':
+        this.requireHost(conn, 'lobby');
+        if (this.seats.length >= MAX_SEATS) throw new RoomError(`A game can have at most ${MAX_SEATS} players.`);
+        this.seats.push({ name: this.botName(), kind: 'bot', token: null, connId: null });
+        return this.changed();
+      case 'removeSeat': {
+        const host = this.requireHost(conn, 'lobby');
+        const target = this.seats[msg.seat];
+        if (!target) throw new RoomError('No such seat.');
+        if (msg.seat === host) throw new RoomError("You can't remove yourself — use Leave.");
+        if (target.connId) this.conns.get(target.connId)?.send({ type: 'error', message: 'The host removed you from the game.' });
+        this.removeSeat(msg.seat);
+        return this.changed();
+      }
+      case 'setRules':
+        this.requireHost(conn, 'lobby');
+        this.rules = { ...msg.rules };
+        return this.changed();
+      case 'start':
+        this.requireHost(conn, 'lobby');
+        return this.startGame((this.random() * this.seats.length) | 0);
+      case 'rematch': {
+        this.requireHost(conn, 'finished');
+        const next = this.game ? (this.game.firstDealer + 1) % this.seats.length : 0;
+        return this.startGame(next);
+      }
+      case 'bid': {
+        const seat = this.requirePlayer(conn);
+        return this.apply((h) => placeBid(h, seat, msg.value, this.rules));
+      }
+      case 'play': {
+        const seat = this.requirePlayer(conn);
+        return this.apply((h) => playCard(h, seat, msg.card, this.rules));
+      }
+      default:
+        throw new RoomError('Unknown message.');
+    }
+  }
+
+  private join(conn: Connection, rawName: string, token?: string): void {
+    const existing = token ? this.seats.findIndex((s) => s.token === token) : -1;
+    if (existing >= 0) {
+      // Reclaim a seat; a bot stops playing for them. A second tab takes over from the first.
+      const seat = this.seats[existing]!;
+      const previous = seat.connId && seat.connId !== conn.id ? this.conns.get(seat.connId) : undefined;
+      previous?.send({ type: 'error', message: 'This seat was opened on another device.' });
+      this.detach(conn);
+      seat.connId = conn.id;
+      if (this.hostSeat === null) this.hostSeat = existing;
+      conn.send({ type: 'welcome', seat: existing, token: seat.token! });
+      return this.changed();
+    }
+    if (this.phase !== 'lobby') throw new RoomError('This game has already started. Ask for a new link when it finishes.');
+    if (this.seats.length >= MAX_SEATS) throw new RoomError('This game is full.');
+    if (this.seatOf(conn) !== null) throw new RoomError("You're already in this game.");
+    const name = this.uniqueName(rawName.trim().slice(0, 16) || 'Player');
+    const seatToken = newId();
+    this.seats.push({ name, kind: 'human', token: seatToken, connId: conn.id });
+    const seat = this.seats.length - 1;
+    if (this.hostSeat === null) this.hostSeat = seat;
+    conn.send({ type: 'welcome', seat, token: seatToken });
+    this.changed();
+  }
+
+  private leave(conn: Connection): void {
+    const seat = this.seatOf(conn);
+    if (seat === null) return;
+    if (this.phase === 'lobby') {
+      this.removeSeat(seat);
+    } else {
+      // Mid-game: a bot takes over; the link still lets them come back.
+      this.seats[seat]!.connId = null;
+    }
+    this.passHostIfGone();
+    this.changed();
+  }
+
+  // ---------------------------------------------------------------- game flow
+
+  private startGame(firstDealer: number): void {
+    if (this.seats.length < MIN_SEATS) throw new RoomError(`You need at least ${MIN_SEATS} players (add bots to fill seats).`);
+    const max = maxAllowedHandSize(this.rules.decks, this.seats.length);
+    const rules = { ...this.rules, maxHandSize: Math.min(this.rules.maxHandSize, max) };
+    this.rules = rules;
+    this.seed = (this.random() * 2 ** 31) | 0;
+    const game = createGame(
+      this.seats.map((s) => s.name),
+      firstDealer,
+      rules,
+      this.clock.now(),
+      newId(),
+      this.seats.map(() => null),
+    );
+    this.hand = dealRound(game, this.seed);
+    this.game = syncRound(game, this.hand);
+    this.phase = 'playing';
+    this.showingTrickUntil = null;
+    this.nextRoundAt = null;
+    this.changed();
+  }
+
+  /** Apply a move to the hand; pause on finished tricks and schedule the next deal. */
+  private apply(move: (hand: HandState) => HandState): void {
+    const before = this.hand!;
+    const after = move(before);
+    this.hand = after;
+    this.game = syncRound(this.game!, after);
+    const now = this.clock.now();
+    if (after.tricks.length > before.tricks.length) this.showingTrickUntil = now + this.trickPause;
+    if (after.phase === 'done') this.nextRoundAt = now + this.trickPause + this.roundPause;
+    this.changed();
+  }
+
+  private nextRound(): void {
+    const game = this.game!;
+    this.nextRoundAt = null;
+    this.showingTrickUntil = null;
+    if (game.currentRound >= game.rounds.length - 1) {
+      this.game = { ...game, status: 'finished', finishedAt: this.clock.now() };
+      this.phase = 'finished';
+      this.hand = null;
+      return this.changed();
+    }
+    const advanced = { ...game, currentRound: game.currentRound + 1 };
+    this.hand = dealRound(advanced, this.seed);
+    this.game = syncRound(advanced, this.hand);
+    this.changed();
+  }
+
+  private botStep(): void {
+    const seat = this.hand!.turn;
+    this.apply((h) =>
+      h.phase === 'bidding' ? placeBid(h, seat, botBid(h, seat, this.rules), this.rules) : playCard(h, seat, botPlay(h, seat, this.rules), this.rules),
+    );
+  }
+
+  /** After any change: tell everyone, then line up the next automatic step. */
+  private changed(): void {
+    this.broadcast();
+    this.scheduleNext();
+  }
+
+  private scheduleNext(): void {
+    this.cancelTimer?.();
+    this.cancelTimer = null;
+    if (this.phase !== 'playing' || !this.hand) return;
+    const now = this.clock.now();
+    const at = (time: number, fn: () => void) => {
+      this.cancelTimer = this.clock.schedule(() => {
+        this.cancelTimer = null;
+        fn();
+      }, Math.max(0, time - now));
+    };
+    if (this.hand.phase === 'done') return at(this.nextRoundAt ?? now, () => this.nextRound());
+    if (this.showingTrickUntil !== null && this.showingTrickUntil > now) {
+      return at(this.showingTrickUntil, () => {
+        this.showingTrickUntil = null;
+        this.changed();
+      });
+    }
+    this.showingTrickUntil = null;
+    if (this.botControls(this.hand.turn)) at(now + this.botDelay, () => this.botStep());
+  }
+
+  // ---------------------------------------------------------------- views
+
+  private broadcast(): void {
+    for (const conn of this.conns.values()) conn.send({ type: 'state', view: this.viewFor(this.seatOf(conn)) });
+  }
+
+  viewFor(seat: number | null): RoomView {
+    const now = this.clock.now();
+    return {
+      code: this.code,
+      phase: this.phase,
+      hostSeat: this.hostSeat,
+      you: seat,
+      seats: this.seats.map((s) => ({
+        name: s.name,
+        kind: s.kind,
+        connected: s.connId !== null,
+        botPlaying: s.kind === 'human' && s.connId === null && this.phase !== 'lobby',
+      })),
+      rules: this.rules,
+      game: this.game,
+      hand: this.hand ? this.publicHand(this.hand, seat) : null,
+      nextRoundIn: this.nextRoundAt !== null ? Math.max(0, this.nextRoundAt - now) : null,
+    };
+  }
+
+  private publicHand(hand: HandState, seat: number | null): PublicHand {
+    const showing = this.showingTrickUntil !== null && this.showingTrickUntil > this.clock.now();
+    return {
+      handSize: hand.handSize,
+      dealer: hand.dealer,
+      trumpCard: hand.trumpCard,
+      trump: hand.trump,
+      bids: hand.bids,
+      phase: hand.phase,
+      turn: hand.turn,
+      leader: hand.leader,
+      currentTrick: hand.currentTrick,
+      lastTrick: hand.tricks.at(-1) ?? null,
+      showingTrick: showing,
+      tricksWon: hand.tricksWon,
+      deadTricks: hand.deadTricks,
+      trumpBroken: hand.trumpBroken,
+      cardCounts: hand.hands.map((h) => h.length),
+      yourHand: seat === null ? [] : hand.hands[seat]!,
+      legal: seat === null || showing ? [] : legalPlays(hand, seat, this.rules),
+    };
+  }
+
+  // ---------------------------------------------------------------- helpers
+
+  private seatOf(conn: Connection): number | null {
+    const i = this.seats.findIndex((s) => s.connId === conn.id);
+    return i >= 0 ? i : null;
+  }
+
+  private detach(conn: Connection): void {
+    const seat = this.seatOf(conn);
+    if (seat !== null) this.seats[seat]!.connId = null;
+  }
+
+  private botControls(seat: number): boolean {
+    const s = this.seats[seat]!;
+    return s.kind === 'bot' || s.connId === null;
+  }
+
+  private requireHost(conn: Connection, phase: RoomPhase): number {
+    const seat = this.seatOf(conn);
+    if (seat === null || seat !== this.hostSeat) throw new RoomError('Only the host can do that.');
+    if (this.phase !== phase) throw new RoomError(phase === 'lobby' ? 'The game has already started.' : 'The game is still going.');
+    return seat;
+  }
+
+  private requirePlayer(conn: Connection): number {
+    const seat = this.seatOf(conn);
+    if (seat === null) throw new RoomError("You don't have a seat in this game.");
+    if (this.phase !== 'playing') throw new RoomError('The game is not in progress.');
+    if (this.showingTrickUntil !== null && this.showingTrickUntil > this.clock.now()) throw new RoomError('One moment — the last trick is still on the table.');
+    return seat;
+  }
+
+  private removeSeat(seat: number): void {
+    this.seats.splice(seat, 1);
+    if (this.hostSeat !== null) {
+      if (this.hostSeat === seat) this.hostSeat = null;
+      else if (this.hostSeat > seat) this.hostSeat -= 1;
+    }
+  }
+
+  /** If the host has gone, hand hosting to the first connected human. */
+  private passHostIfGone(): void {
+    if (this.hostSeat !== null && this.seats[this.hostSeat]?.connId) return;
+    const next = this.seats.findIndex((s) => s.kind === 'human' && s.connId !== null);
+    this.hostSeat = next >= 0 ? next : this.hostSeat !== null && this.seats[this.hostSeat] ? this.hostSeat : null;
+  }
+
+  private botName(): string {
+    const used = new Set(this.seats.map((s) => s.name));
+    return BOT_NAMES.find((n) => !used.has(n)) ?? `Bot ${this.seats.length + 1}`;
+  }
+
+  private uniqueName(name: string): string {
+    const used = new Set(this.seats.map((s) => s.name.toLowerCase()));
+    if (!used.has(name.toLowerCase())) return name;
+    for (let i = 2; ; i++) if (!used.has(`${name} ${i}`.toLowerCase())) return `${name} ${i}`;
+  }
+}
+
+export class RoomError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'RoomError';
+  }
+}

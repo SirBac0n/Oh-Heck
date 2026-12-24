@@ -1,7 +1,8 @@
-import { createGame, newId, type Game, type HouseRules, type Round } from '../engine';
-import { botBid, botPlay } from '../cards/bot';
-import { seededRandom, type Card } from '../cards/deck';
-import { dealHand, IllegalMove, placeBid, playCard, type HandState } from '../cards/hand';
+import { createGame, newId, type Game, type HouseRules } from '../engine';
+import { BOT_NAMES, botBid, botPlay } from '../cards/bot';
+import type { Card } from '../cards/deck';
+import { dealRound as dealFor, syncRound } from '../cards/game';
+import { IllegalMove, placeBid, playCard, type HandState } from '../cards/hand';
 
 /**
  * Practice mode: one person against bots, all on this device. It runs the same card-play rules
@@ -17,30 +18,9 @@ export interface PracticeState {
   error: string | null;
 }
 
-export const BOT_NAMES = ['Ada', 'Bix', 'Cleo', 'Dex', 'Echo', 'Finn', 'Gus', 'Hal', 'Iris'];
+export { BOT_NAMES } from '../cards/bot';
 export const MIN_BOTS = 2;
 export const MAX_BOTS = 9;
-
-function dealFor(game: Game, seed: number): HandState {
-  const round = game.rounds[game.currentRound] as Round;
-  return dealHand(game.players.length, round.handSize, round.dealer, game.rules.decks, seededRandom(seed + round.index * 7919));
-}
-
-/** Copy what happened in the hand into the scoring model. */
-function syncRound(game: Game, hand: HandState): Game {
-  const rounds = game.rounds.map((r): Round => {
-    if (r.index !== game.currentRound) return r;
-    return {
-      ...r,
-      trump: hand.trump ?? 'none',
-      bids: hand.bids,
-      tricks: hand.phase === 'done' ? hand.tricksWon : r.tricks,
-      deadTricks: hand.deadTricks,
-      phase: hand.phase === 'done' ? 'complete' : hand.phase === 'playing' ? 'playing' : 'bidding',
-    };
-  });
-  return { ...game, rounds };
-}
 
 export function startPractice(
   name: string,

@@ -1294,7 +1294,7 @@ button.playing-card:disabled:not(.dim) {
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
   gap: 8px;
 }
 .seat {
@@ -1338,8 +1338,14 @@ button.playing-card:disabled:not(.dim) {
 .seat-name .tag {
   margin-left: 0;
 }
+.tag.away {
+  background: transparent;
+  border: 1px solid var(--miss);
+  color: var(--miss);
+}
 .seat-score {
   grid-area: score;
+  white-space: nowrap;
   color: var(--muted);
   font-size: 0.85rem;
   font-variant-numeric: tabular-nums;
@@ -1469,6 +1475,109 @@ button.playing-card:disabled:not(.dim) {
   }
 }
 
+
+/* ---------- Online play ---------- */
+.online-entry {
+  display: grid;
+  gap: 12px;
+}
+.or-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.or-divider::before,
+.or-divider::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--line);
+}
+.join-form {
+  display: flex;
+  gap: 8px;
+}
+.join-form input {
+  flex: 1;
+  min-width: 0;
+}
+.server-settings summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+.server-settings code {
+  color: var(--text);
+}
+.room-code {
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  letter-spacing: 0.12em;
+  color: var(--accent);
+}
+.share-panel {
+  display: flex;
+  gap: 8px;
+}
+.share-panel input {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.9rem;
+}
+.lobby-seats {
+  list-style: none;
+  margin: 12px 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.lobby-seats li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--line);
+  min-height: 48px;
+}
+.lobby-seats .tag {
+  margin-left: 0;
+}
+.lobby-name {
+  flex: 1;
+  font-weight: 700;
+}
+.presence {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--muted);
+  flex-shrink: 0;
+}
+.presence.on {
+  background: var(--made);
+}
+.host-panel {
+  display: grid;
+  gap: 4px;
+}
+.host-panel .primary {
+  margin-top: 10px;
+}
+.waiting {
+  text-align: center;
+  font-size: 1.1rem;
+}
+.connection-banner {
+  background: rgba(233, 185, 73, 0.15);
+  border-bottom: 1px solid var(--accent);
+  text-align: center;
+  padding: 8px 12px;
+  font-weight: 600;
+}
+.online .toast {
+  max-width: 1100px;
+  margin: 8px auto 0;
+}
+
 /* ================= Phones ================= */
 @media (max-width: 600px) {
   :root {
@@ -1491,9 +1600,9 @@ button.playing-card:disabled:not(.dim) {
   }
   .nav-tab {
     flex: 1;
-    padding: 0 4px;
+    padding: 0 2px;
     white-space: nowrap;
-    font-size: 0.9rem;
+    font-size: 0.82rem;
   }
 
   .setup,

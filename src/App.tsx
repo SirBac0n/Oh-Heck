@@ -5,7 +5,9 @@ import { GameDetailScreen, HistoryScreen } from './components/HistoryScreen';
 import { NavBar, type MainView } from './components/NavBar';
 import { PlayerProfileScreen, PlayersScreen } from './components/PlayersScreen';
 import { PlayingBar } from './components/PlayingBar';
+import { OnlineScreen } from './components/OnlineScreen';
 import { PracticeScreen } from './components/PracticeScreen';
+import type { RoomConnection } from './online/connection';
 import { RoundPanel } from './components/RoundPanel';
 import { DENSE_FROM, LeaderBanner, Scoreboard } from './components/Scoreboard';
 import { SetupScreen } from './components/SetupScreen';
@@ -22,6 +24,8 @@ interface Props {
   initial?: AppState;
   /** Where game history is stored; defaults to IndexedDB on this device. */
   repository?: HistoryRepository;
+  /** Online connections (tests pass a fake). */
+  connectOnline?: (code: string) => RoomConnection;
 }
 
 interface Prefill {
@@ -30,20 +34,27 @@ interface Prefill {
   rules: HouseRules;
 }
 
-export default function App({ initial, repository }: Props) {
+export default function App({ initial, repository, connectOnline }: Props) {
   const repo = useMemo(() => repository ?? createRepository(), [repository]);
   return (
     <HistoryProvider repository={repo}>
-      <Main initial={initial} />
+      <Main initial={initial} connectOnline={connectOnline} />
     </HistoryProvider>
   );
 }
 
-function Main({ initial }: { initial?: AppState }) {
+/** A game link (?room=CODE) opens straight into that online game. */
+function roomFromUrl(): string | null {
+  if (typeof window === 'undefined') return null;
+  return new URLSearchParams(window.location.search).get('room');
+}
+
+function Main({ initial, connectOnline }: { initial?: AppState; connectOnline?: (code: string) => RoomConnection }) {
   const [state, dispatch] = useReducer(gameReducer, initial, (i) => i ?? loadState());
   const [prefill, setPrefill] = useState<Prefill | null>(null);
   const [viewScoreboard, setViewScoreboard] = useState(false);
-  const [view, setView] = useState<MainView>('play');
+  const [linkRoom] = useState(roomFromUrl);
+  const [view, setView] = useState<MainView>(linkRoom ? 'online' : 'play');
   const [openGameId, setOpenGameId] = useState<string | null>(null);
   const [openPlayerId, setOpenPlayerId] = useState<string | null>(null);
   const history = useHistory();
@@ -74,6 +85,15 @@ function Main({ initial }: { initial?: AppState }) {
   };
   const playLabel = !game ? 'New game' : game.status === 'playing' ? 'Back to game' : 'Results';
   const nav = <NavBar current={view} onNavigate={navigate} playLabel={playLabel} />;
+
+  if (view === 'online') {
+    return (
+      <>
+        {nav}
+        <OnlineScreen initialCode={linkRoom} connect={connectOnline} />
+      </>
+    );
+  }
 
   if (view === 'practice') {
     return (

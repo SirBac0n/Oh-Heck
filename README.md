@@ -9,6 +9,8 @@ trump, bids, tricks, scoring, and the scoreboard. See [PLAN.md](PLAN.md) for the
 - Tablet-sized scoreboard, full-screen while a hand is played, readable with up to 10 players
 - Works on phones too (portrait and landscape)
 - **Practice mode:** play the actual card game against 2–9 computer players
+- **Online play:** everyone plays the card game on their own device — start a game, send the
+  link, fill empty seats with computer players; no accounts needed
 - Saved players, automatic game history, and per-player stats (wins, scores, bids made by
   hand size, streaks), with backup export / import
 - Works offline and installs to the home screen (PWA)
@@ -33,6 +35,35 @@ npm run dev        # open the printed URL (use --host to open it from a tablet o
 | `npm run lint` / `npm run typecheck` | ESLint / TypeScript |
 | `npm run build` | Production build into `dist/` |
 | `npm run preview` | Serve the production build |
+| `npm run server` | Local game server for online play (port 8787) |
+| `npm run server:cloudflare` | Run the Cloudflare game server locally |
+| `npm run deploy:server` | Deploy the game server to Cloudflare |
+
+## Online play: the game server
+
+Online games need a small game server (it deals the cards and keeps every hand secret).
+
+**At home, no account needed.** On a computer on your Wi-Fi:
+```bash
+npm run server          # game server on port 8787 (prints its Wi-Fi address)
+npm run dev -- --host   # the app, reachable from phones on the same Wi-Fi
+```
+Open the app's Wi-Fi address on each device; it finds the game server on the same computer
+automatically. (The GitHub Pages site can't talk to a home server — browsers block a secure
+page from using an insecure connection — so use the dev address for home games, or deploy the
+server below.)
+
+**On Cloudflare (free plan), for the GitHub Pages site:**
+1. Create a free Cloudflare account.
+2. Deploy, either from your computer — `npx wrangler login`, then `npm run deploy:server` —
+   or from GitHub: add repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`,
+   then run **Actions → Deploy game server (Cloudflare) → Run workflow**.
+3. Wrangler prints the server address, like `https://oh-heck-game-server.<you>.workers.dev`.
+   In the GitHub repository add a variable (**Settings → Secrets and variables → Actions →
+   Variables**) named `GAME_SERVER_URL` with that address written as
+   `wss://oh-heck-game-server.<you>.workers.dev`, then re-run the Pages deploy.
+
+Anyone can also point their app at a different server under **Online → Game server**.
 
 ## Hosting on GitHub Pages
 
@@ -54,12 +85,17 @@ src/
   cards/        Card-play rules for online play: deck, shuffle, deal, legal plays,
                 tricks (cancelling, dead tricks, trump broken), bots
   practice/     Single-player practice game against bots
+  online/       Online play: message protocol, the game room (server-side rules,
+                hidden hands, bots for empty/abandoned seats, reconnecting),
+                and the app's auto-reconnecting connection
+server/         Game server hosts: Node (local/home) and Cloudflare Worker +
+                Durable Object (production); both run the same game room
   state/        Reducer (all game actions + undo), localStorage persistence, wake lock
   components/   Setup, round panel (trump / turn order / bids / tricks),
                 scoreboard, edit-round dialog, end screen
   App.tsx       Screen routing + confirm dialogs
 public/         PWA manifest, icon, service worker
-.github/        CI (lint, typecheck, coverage, build) and GitHub Pages deploy
+.github/        CI, GitHub Pages deploy, and game-server deploy (manual)
 ```
 
 ## Default house rules

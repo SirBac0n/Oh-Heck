@@ -274,6 +274,7 @@ device — while reusing the existing rules engine, scoring, scoreboard, history
 | Suit led | Set by the first card played and **stays the same even if that card is cancelled** | — |
 | Winning a trick | Highest surviving trump; if none, highest surviving card of the suit led | — |
 | No surviving trump or led-suit card | The **highest remaining card** of any suit wins (e.g. the led card is cancelled and everyone else was off-suit); equal ranks → the card played first — *tie rule to confirm* | — |
+| Online seating | Bidding and play go clockwise in the order people joined the lobby | — |
 | Dead trick | Only when **every** card is cancelled → nobody wins it; **the player who led it leads the next trick** | — |
 | 1-card round | Played normally (no "blind" variant) | — |
 | Scoring | Unchanged (10 + tricks for an exact bid, 0 for a miss; house-rule options apply) | existing |
@@ -310,9 +311,22 @@ Dead tricks are now detected automatically (no manual dead-trick button needed o
      bots; 2,000 random bot-only rounds per test run check the invariants
    - `src/practice/` + **Practice** tab: play the real card game against 2–9 bots on one
      device (saved between visits; doesn't count toward stats)
-2. Game server: rooms, dealing, moves, reconnecting — tested with bots in the other seats — *next*
-3. Play screen + lobby: real players online
-4. Sign-in + history: online games feed the shared stats (with section 9 phase 2)
+2. Game server: rooms, dealing, moves, reconnecting — tested with bots in the other seats — **done**
+   - `src/online/room.ts`: one GameRoom per game — joins by link, host lobby (add bots,
+     remove seats, rules), deals, checks every move, pauses on finished tricks, deals the
+     next round automatically, rematch; a bot plays for anyone who leaves or drops off until
+     they reconnect with the seat token saved on their device
+   - Hosts: `server/node-server.ts` (local/home, `npm run server`) and
+     `server/cloudflare/worker.ts` (Worker + one Durable Object per room, free plan)
+   - Tested with a fake clock, over real WebSockets, against the Cloudflare runtime locally,
+     and with two browsers playing a full game
+3. Play screen + lobby: real players online — **done** (Online tab: start a game / join by
+   code or link, lobby, table, round results, final results, rematch)
+   - Still to do: deploy the server to Cloudflare (needs your account) and set
+     `GAME_SERVER_URL` for the Pages build
+   - Known limit: a room lives in the server's memory — if Cloudflare restarts the room
+     mid-game, that game is lost (saving room state to Durable Object storage is a follow-up)
+4. Sign-in + history: online games feed the shared stats (with section 9 phase 2) — *next*
 5. Polish: animations, sounds, emoji reactions, rematch
 
 ### 10.6 Decisions
