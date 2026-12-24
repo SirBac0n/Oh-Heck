@@ -15,9 +15,9 @@ async function deal(user: User, cards = '2') {
 }
 
 /** Take one action for "you" if there is one; returns false when the game is over. */
-async function step(user: User): Promise<boolean> {
+async function step(user: User, { tapThrough = true } = {}): Promise<boolean> {
   if (screen.queryByRole('button', { name: 'Play again' })) return false;
-  const next = screen.queryByRole('button', { name: /Next trick|See the scores|Deal round|See final results/ });
+  const next = tapThrough ? screen.queryByRole('button', { name: /Next trick|See the scores|Deal round|See final results/ }) : null;
   if (next) {
     await user.click(next);
     return true;
@@ -114,11 +114,8 @@ describe('practice mode', () => {
     render(<PracticeScreen botDelay={0} />);
     await deal(user, '3');
     let guard = 0;
-    while (!screen.queryByRole('button', { name: 'Next trick' }) && guard++ < 200) {
-      // Act for "you", but stop before tapping through the trick.
-      if (screen.queryByRole('button', { name: 'Next trick' })) break;
-      await step(user);
-    }
+    // Bid and play for "you", but never tap through a pause: that's what's being tested.
+    while (!screen.queryByRole('button', { name: 'Next trick' }) && guard++ < 200) await step(user, { tapThrough: false });
     expect(screen.getByRole('status')).toHaveTextContent(/wins the trick|Dead trick/);
     await act(() => new Promise((r) => setTimeout(r, 30)));
     // Still there: no timer clears it, and the bots wait.
@@ -127,7 +124,11 @@ describe('practice mode', () => {
     expect(screen.queryByRole('button', { name: 'Next trick' })).not.toBeInTheDocument();
 
     guard = 0;
-    while (!screen.queryByRole('button', { name: 'See the scores' }) && guard++ < 200) await step(user);
+    while (!screen.queryByRole('button', { name: 'See the scores' }) && guard++ < 200) {
+      const nextTrick = screen.queryByRole('button', { name: 'Next trick' });
+      if (nextTrick) await user.click(nextTrick);
+      else await step(user, { tapThrough: false });
+    }
     await user.click(screen.getByRole('button', { name: 'See the scores' }));
     expect(screen.getByRole('region', { name: 'Round results' })).toHaveTextContent(/Round 1 results/);
     expect(screen.getByRole('button', { name: 'Deal round 2' })).toBeInTheDocument();

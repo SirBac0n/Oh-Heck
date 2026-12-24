@@ -20,7 +20,7 @@ describe('bid status wording', () => {
     expect(bidTotals([1, 0, 2])).toEqual({ total: 3, complete: true });
     expect(describeTotal(7, 6)).toBe('overbid by 1');
     expect(describeTotal(4, 6)).toBe('underbid by 2');
-    expect(describeTotal(6, 6)).toMatch(/^even/);
+    expect(describeTotal(6, 6)).toBe('even');
   });
 });
 

@@ -42,7 +42,7 @@ export function playOrder(first: number, playerCount: number): number[] {
 export function describeTotal(total: number, tricks: number): string {
   if (total > tricks) return `overbid by ${total - tricks}`;
   if (total < tricks) return `underbid by ${tricks - total}`;
-  return 'even — everyone can make it';
+  return 'even';
 }
 
 export interface BidTotals {

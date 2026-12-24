@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { scoreRound, standings, type Game, type HouseRules } from '../engine';
 import { cardId, rankLabel, sameCard, sortHand, type Card, type CardSuit } from '../cards/deck';
 import type { CompletedTrick } from '../cards/hand';
@@ -127,7 +127,10 @@ function derive(p: PlayTableProps): Derived {
     tricksLeft,
     active,
     name: (seat) => (seat === you ? 'You' : seats[seat]!.name),
-    status: (seat) => bidStatus(hand.bids[seat] ?? null, hand.tricksWon[seat] ?? 0, tricksLeft, active && hand.phase === 'bidding' && hand.turn === seat),
+    status: (seat) =>
+      hand.phase === 'bidding' && hand.bids[seat] !== null
+        ? { text: `Bid ${hand.bids[seat]}`, tone: 'neutral' }
+        : bidStatus(hand.bids[seat] ?? null, hand.tricksWon[seat] ?? 0, tricksLeft, active && hand.phase === 'bidding' && hand.turn === seat),
     markFor: (i) => (marks.cancelled[i] ? 'cancelled' : plays[i] && plays[i].seat === marks.winner ? (showing ? 'won' : 'winning') : undefined),
   };
 }
@@ -204,17 +207,17 @@ export function PlayTable(props: PlayTableProps) {
       )}
 
       {roundOver ? (
-        <HandResults {...props} />
+        <HandResults {...props} wide={wide} />
       ) : (
         <>
           {wide ? <RoundTable {...props} d={d} /> : <SeatList {...props} d={d} />}
           <TrickStatus {...props} d={d} />
-          <section className="your-hand" aria-label="Your hand">
+          <section className={`your-hand ${waiting ? 'paused' : ''}`} aria-label="Your hand">
             {waiting && <ReadyBar {...props} />}
             {hand.phase === 'bidding' && yourTurn && (
               <BidPicker key={`${round.index}`} hand={hand} you={you} forbidden={props.forbiddenBid} onBid={props.onBid} />
             )}
-            <div className="hand-cards" role="group" aria-label="Your cards">
+            <div className="hand-cards" role="group" aria-label="Your cards" style={{ '--n': Math.max(props.yourHand.length, 2) } as CSSProperties}>
               {sortHand(props.yourHand, hand.trump).map((card) => {
                 const canPlay = yourTurn && hand.phase === 'playing' && props.legal.some((c) => sameCard(c, card));
                 return (
@@ -283,7 +286,7 @@ function SeatTags({ props, seat }: { props: PlayTableProps; seat: number }) {
       )}
       {seat === leadSeat && props.hand.phase !== 'bidding' && <span className="tag lead">Led</span>}
       {s.bot && (
-        <span className="tag lead" title="Computer player">
+        <span className="tag lead cpu" title="Computer player">
           CPU
         </span>
       )}
@@ -296,10 +299,16 @@ function SeatTags({ props, seat }: { props: PlayTableProps; seat: number }) {
   );
 }
 
-function ReadyMark({ props, seat }: { props: PlayTableProps; seat: number }) {
+function ReadyMark({ props, seat, short }: { props: PlayTableProps; seat: number; short?: boolean }) {
   const w = props.waiting;
   if (!w || props.mode !== 'online') return null;
-  return w.ready[seat] ? <span className="ready-mark ready">✓ Ready</span> : <span className="ready-mark">Waiting…</span>;
+  const ready = w.ready[seat];
+  const word = ready ? 'Ready' : 'Waiting';
+  return (
+    <span className={`ready-mark ${ready ? 'ready' : ''}`} aria-label={short ? word : undefined} title={short ? word : undefined}>
+      {short ? (ready ? '✓' : '…') : ready ? '✓ Ready' : 'Waiting…'}
+    </span>
+  );
 }
 
 function StatusChip({ status }: { status: BidStatus }) {
@@ -333,12 +342,15 @@ function RoundTable(props: WithDerived) {
                 <span className="seat-name">
                   <span className="seat-player">{seat === you ? youLabel(s.name) : s.name}</span>
                   <SeatTags props={props} seat={seat} />
+                  <span className="rt-side">
+                    {props.waiting && props.mode === 'online' ? (
+                      <ReadyMark props={props} seat={seat} />
+                    ) : seat !== you ? (
+                      <CardBacks count={hand.cardCounts[seat] ?? 0} />
+                    ) : null}
+                  </span>
                 </span>
                 <StatusChip status={d.status(seat)} />
-                <span className="rt-foot">
-                  {seat !== you ? <CardBacks count={hand.cardCounts[seat] ?? 0} /> : <span />}
-                  <ReadyMark props={props} seat={seat} />
-                </span>
               </li>
             );
           })}
@@ -376,8 +388,12 @@ function cardSpot(offset: number, playerCount: number, crowded: boolean): { left
   // Top and bottom seats push their card straight in; side seats (|sin| small) barely move it up or down.
   const lift = Math.max(0, Math.abs(sin) - 0.35) / 0.65;
   const dx = Math.round(-cos * (crowded ? 130 : 170));
-  const dy = Math.round(-Math.sign(sin) * Math.min(lift * (crowded ? 124 : 108), crowded ? 92 : 96));
-  return { left: `calc(${seat.x}% + ${dx}px)`, top: `calc(${seat.y}% + ${dy}px)` };
+  // Toward the middle by up to ~90px, but never more than about a third of the table's height,
+  // so short screens (laptops, tablets in landscape) still keep top and bottom cards apart.
+  const px = Math.round(Math.min(lift * (crowded ? 120 : 108), crowded ? 86 : 92));
+  const pct = Math.round(lift * 32);
+  const top = px === 0 ? `${seat.y}%` : `calc(${seat.y}% ${sin > 0 ? '-' : '+'} min(${px}px, ${pct}%))`;
+  return { left: `calc(${seat.x}% + ${dx}px)`, top };
 }
 
 const MARK_LABEL: Record<CardMark, string> = { winning: 'Winning', won: 'Won', cancelled: 'Cancelled' };
@@ -411,7 +427,7 @@ function SeatList(props: WithDerived) {
       <h2 className="list-heading">
         {bidding ? 'Bid order · left of the dealer first' : `This trick, in play order · ${first === you ? 'you' : seats[first]!.name} led`}
       </h2>
-      <ol className="seat-list" aria-label="Players">
+      <ol className={`seat-list ${bidding || n >= 8 ? 'compact' : ''} ${bidding && n >= 6 ? 'two-col' : ''}`} aria-label="Players">
         {playOrder(first, n).map((seat) => {
           const s = seats[seat]!;
           const i = d.plays.findIndex((p) => p.seat === seat);
@@ -427,9 +443,9 @@ function SeatList(props: WithDerived) {
                   {seat !== you && <span className="cards-left">{hand.cardCounts[seat]} left</span>}
                 </span>
                 <span className="sl-status">
-                  {turn && !bidding && <StatusChip status={{ text: seat === you ? 'Your turn' : 'Playing…', tone: 'pending' }} />}
+                  {turn && !bidding && n < 8 && <StatusChip status={{ text: seat === you ? 'Your turn' : 'Playing…', tone: 'pending' }} />}
                   <StatusChip status={d.status(seat)} />
-                  <ReadyMark props={props} seat={seat} />
+                  <ReadyMark props={props} seat={seat} short={n >= 8} />
                 </span>
               </span>
               {!bidding && (
@@ -571,7 +587,7 @@ function ReadyBar(props: PlayTableProps) {
 }
 
 /** End of a hand: this hand's points, running totals, and (online) who is ready for the next deal. */
-function HandResults(props: PlayTableProps) {
+function HandResults(props: PlayTableProps & { wide: boolean }) {
   const { game, seats, you, mode } = props;
   const round = game.rounds[game.currentRound]!;
   const points = scoreRound(round, game.rules);
@@ -579,7 +595,8 @@ function HandResults(props: PlayTableProps) {
   return (
     <section className="panel round-summary hand-results" aria-label="Round results">
       <h2>Round {round.index + 1} results</h2>
-      <table className="results-table">
+      <div className="results-scroll">
+        <table className="results-table">
         <thead>
           <tr>
             <th scope="col">#</th>
@@ -588,7 +605,14 @@ function HandResults(props: PlayTableProps) {
             <th scope="col" className="num">
               Total
             </th>
-            {mode === 'online' && <th scope="col">Ready</th>}
+            {mode === 'online' &&
+              (props.wide ? (
+                <th scope="col">Ready</th>
+              ) : (
+                <th scope="col" aria-label="Ready" title="Ready">
+                  ✓
+                </th>
+              ))}
           </tr>
         </thead>
         <tbody>
@@ -600,22 +624,27 @@ function HandResults(props: PlayTableProps) {
                 <td className="muted">{r.rank}</td>
                 <th scope="row">{seat === you ? youLabel(seats[seat]!.name) : seats[seat]!.name}</th>
                 <td>
+                  <span className={`hand-delta ${made ? 'made' : 'missed'}`}>
+                      {made ? `+${points[seat]}` : '+0'}
+                      <span className="delta-word">{made ? ' made' : ' missed'}</span>
+                      {made ? ' ✓' : ' ✗'}
+                    </span>{' '}
                   <span className="muted small-text">
-                    Bid {round.bids[seat]} · Won {round.tricks[seat]}
+                    bid {round.bids[seat]} · won {round.tricks[seat]}
                   </span>
-                  <span className={`hand-delta ${made ? 'made' : 'missed'}`}>{made ? `+${points[seat]} made ✓` : '+0 missed ✗'}</span>
                 </td>
                 <td className="num total">{r.total}</td>
                 {mode === 'online' && (
                   <td>
-                    <ReadyMark props={props} seat={seat} />
+                    <ReadyMark props={props} seat={seat} short={!props.wide} />
                   </td>
                 )}
               </tr>
             );
           })}
         </tbody>
-      </table>
+        </table>
+      </div>
       {round.deadTricks > 0 && (
         <p className="muted small-text">
           {round.deadTricks} dead trick{round.deadTricks > 1 ? 's' : ''} this round.
