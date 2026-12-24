@@ -1,6 +1,6 @@
 import type { ClientMessage, RoomView, ServerMessage } from './protocol';
 
-export type ConnectionStatus = 'connecting' | 'open' | 'reconnecting' | 'closed';
+export type ConnectionStatus = 'connecting' | 'open' | 'reconnecting' | 'closed' | 'failed';
 
 export interface ConnectionState {
   status: ConnectionStatus;
@@ -26,14 +26,33 @@ const SEAT_KEY = (code: string) => `oh-heck-online:seat:${code}`;
 export const NAME_KEY = 'oh-heck-online:name';
 export const SERVER_KEY = 'oh-heck-online:server';
 
+function pageIsSecure(): boolean {
+  return typeof location !== 'undefined' && location.protocol === 'https:';
+}
+
+/**
+ * Turn whatever was typed or configured into a WebSocket address: https:// → wss://,
+ * http:// → ws://, a bare host gets a scheme, and a secure page always uses wss:// (browsers
+ * refuse insecure connections from secure pages).
+ */
+export function normalizeServerUrl(input: string, secure: boolean = pageIsSecure()): string {
+  let url = input.trim().replace(/\/+$/, '');
+  if (!url) return url;
+  if (/^https:\/\//i.test(url)) url = `wss://${url.slice(8)}`;
+  else if (/^http:\/\//i.test(url)) url = `ws://${url.slice(7)}`;
+  else if (!/^wss?:\/\//i.test(url)) url = `${secure ? 'wss' : 'ws'}://${url}`;
+  if (secure && /^ws:\/\//i.test(url)) url = `wss://${url.slice(5)}`;
+  return url;
+}
+
 /** Where the game server is: a saved override, the build setting, or this computer's port 8787. */
 export function gameServerUrl(): string {
   const saved = safeGet(SERVER_KEY);
-  if (saved) return saved.replace(/\/+$/, '');
+  if (saved?.trim()) return normalizeServerUrl(saved);
   const built = import.meta.env.VITE_GAME_SERVER_URL as string | undefined;
-  if (built) return built.replace(/\/+$/, '');
+  if (built?.trim()) return normalizeServerUrl(built);
   const host = typeof location !== 'undefined' && location.hostname ? location.hostname : 'localhost';
-  return `ws://${host}:8787`;
+  return normalizeServerUrl(`ws://${host}:8787`);
 }
 
 function safeGet(key: string): string | null {
@@ -118,7 +137,17 @@ export class RoomConnection {
   }
 
   private open(): void {
-    const socket = this.factory(`${this.url}/room/${this.code}`);
+    let socket: SocketLike;
+    try {
+      socket = this.factory(`${this.url}/room/${this.code}`);
+    } catch (e) {
+      // The browser refused the address outright (malformed, or insecure from a secure page).
+      this.update({
+        status: 'failed',
+        error: `Can't connect to the game server at ${this.url || '(no address)'}. ${(e as Error).message ?? ''}`.trim(),
+      });
+      return;
+    }
     this.socket = socket;
     socket.onopen = () => {
       this.attempts = 0;

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { maxAllowedHandSize, scoreRound, standings, winners } from '../engine';
 import { cardId, rankLabel, sameCard, sortHand } from '../cards/deck';
-import { gameServerUrl, NAME_KEY, RoomConnection, SERVER_KEY, type ConnectionState } from '../online/connection';
+import { gameServerUrl, NAME_KEY, normalizeServerUrl, RoomConnection, SERVER_KEY, type ConnectionState } from '../online/connection';
 import { isRoomCode, makeRoomCode, MAX_SEATS, MIN_SEATS, normalizeRoomCode, type RoomView } from '../online/protocol';
 import { PlayingCard } from './PracticeScreen';
 import { joinNames, Scoreboard } from './Scoreboard';
@@ -53,6 +53,7 @@ export function OnlineScreen({ initialCode = null, connect = defaultConnect }: P
 function OnlineEntry({ name, setName, onOpen }: { name: string; setName: (n: string) => void; onOpen: (code: string) => void }) {
   const [joinCode, setJoinCode] = useState('');
   const [server, setServer] = useState(gameServerUrl);
+  const [saved, setSaved] = useState(false);
   const normalized = normalizeRoomCode(joinCode);
   return (
     <main className="page narrow">
@@ -94,18 +95,30 @@ function OnlineEntry({ name, setName, onOpen }: { name: string; setName: (n: str
           className="join-form"
           onSubmit={(e) => {
             e.preventDefault();
+            const address = normalizeServerUrl(server);
+            setServer(address || gameServerUrl());
             try {
-              localStorage.setItem(SERVER_KEY, server.trim());
+              if (address) localStorage.setItem(SERVER_KEY, address);
+              else localStorage.removeItem(SERVER_KEY);
             } catch {
               /* not saved */
             }
+            setSaved(true);
           }}
         >
-          <input aria-label="Game server address" value={server} onChange={(e) => setServer(e.target.value)} />
+          <input
+            aria-label="Game server address"
+            value={server}
+            onChange={(e) => {
+              setServer(e.target.value);
+              setSaved(false);
+            }}
+          />
           <button type="submit" className="secondary">
-            Save
+            {saved ? 'Saved' : 'Save'}
           </button>
         </form>
+        <p className="muted small-text">Clear the box and save to go back to the built-in address.</p>
       </details>
     </main>
   );
@@ -164,6 +177,24 @@ function OnlineRoom({
     connection.leave();
     onExit();
   };
+
+  if (status === 'failed') {
+    return (
+      <main className="page narrow">
+        <h1>Can't reach the game server</h1>
+        <p className="error-text" role="alert">
+          {error}
+        </p>
+        <p className="muted">
+          Check the address under <strong>Online → Game server</strong>. For the Cloudflare server it looks like{' '}
+          <code>wss://oh-heck-game-server.your-name.workers.dev</code>.
+        </p>
+        <button type="button" className="primary" onClick={onExit}>
+          Back
+        </button>
+      </main>
+    );
+  }
 
   return (
     <div className="online">

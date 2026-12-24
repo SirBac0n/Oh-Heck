@@ -1578,6 +1578,17 @@ button.playing-card:disabled:not(.dim) {
   margin: 8px auto 0;
 }
 
+.error-details {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--miss);
+  font-size: 0.85rem;
+}
+
 /* ================= Phones ================= */
 @media (max-width: 600px) {
   :root {

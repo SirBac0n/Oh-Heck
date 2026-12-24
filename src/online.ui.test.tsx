@@ -175,6 +175,39 @@ describe('online play', () => {
     expect(screen.getByRole('heading', { name: 'Play online' })).toBeInTheDocument();
   });
 
+  it('shows a clear message instead of a blank screen when the server address is refused', async () => {
+    const user = userEvent.setup();
+    const refusing = (code: string) =>
+      new RoomConnection(code, 'oh-heck.example.workers.dev', () => {
+        throw new SyntaxError("Failed to construct 'WebSocket': The URL is invalid.");
+      });
+    render(<App initial={initialState} repository={new MemoryRepository()} connectOnline={refusing} />);
+    await user.click(screen.getByRole('button', { name: 'Online' }));
+    await user.click(screen.getByRole('button', { name: 'Start a new game' }));
+    expect(await screen.findByRole('heading', { name: "Can't reach the game server" })).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('oh-heck.example.workers.dev');
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getByRole('heading', { name: 'Play online' })).toBeInTheDocument();
+  });
+
+  it('tidies a typed server address when saving, and clearing it goes back to the default', async () => {
+    const user = userEvent.setup();
+    render(<App initial={initialState} repository={new MemoryRepository()} connectOnline={inMemoryServer().connect} />);
+    await user.click(screen.getByRole('button', { name: 'Online' }));
+    await user.click(screen.getByText('Game server'));
+    const address = screen.getByLabelText('Game server address');
+    await user.clear(address);
+    await user.type(address, 'http://192.168.1.20:8787/');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(localStorage.getItem(SERVER_KEY)).toBe('ws://192.168.1.20:8787');
+    expect(address).toHaveValue('ws://192.168.1.20:8787');
+    expect(screen.getByRole('button', { name: 'Saved' })).toBeInTheDocument();
+    await user.clear(address);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(localStorage.getItem(SERVER_KEY)).toBeNull();
+    expect((address as HTMLInputElement).value).toMatch(/^ws:\/\/.+:8787$/);
+  });
+
   it('joins by code and saves a custom game server address', async () => {
     const user = userEvent.setup();
     const server = inMemoryServer();

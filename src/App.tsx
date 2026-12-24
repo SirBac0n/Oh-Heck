@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { EditRoundDialog } from './components/EditRoundDialog';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { EndScreen } from './components/EndScreen';
 import { GameDetailScreen, HistoryScreen } from './components/HistoryScreen';
 import { NavBar, type MainView } from './components/NavBar';
@@ -37,9 +38,11 @@ interface Prefill {
 export default function App({ initial, repository, connectOnline }: Props) {
   const repo = useMemo(() => repository ?? createRepository(), [repository]);
   return (
-    <HistoryProvider repository={repo}>
-      <Main initial={initial} connectOnline={connectOnline} />
-    </HistoryProvider>
+    <ErrorBoundary>
+      <HistoryProvider repository={repo}>
+        <Main initial={initial} connectOnline={connectOnline} />
+      </HistoryProvider>
+    </ErrorBoundary>
   );
 }
 
