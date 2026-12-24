@@ -276,7 +276,7 @@ device — while reusing the existing rules engine, scoring, scoreboard, history
 | Identical cards | Cancel in pairs from the outside in: the first with the last, the second with the second-to-last; with an odd number the middle one counts (so 2 cancel, with 3 the second counts, 4 all cancel). With 2 decks there are only two copies of any card, so in practice two identical cards cancel each other. | — |
 | Suit led | Set by the first card played and **stays the same even if that card is cancelled** | — |
 | Winning a trick | Highest surviving trump; if none, highest surviving card of the suit led | — |
-| No surviving trump or led-suit card | The **highest remaining card** of any suit wins (e.g. the led card is cancelled and everyone else was off-suit); equal ranks → the card played first — *tie rule to confirm* | — |
+| No surviving trump or led-suit card | The **highest remaining card** of any suit wins (e.g. the led card is cancelled and everyone else was off-suit); equal ranks → the card played first wins (confirmed) | — |
 | Online seating | Bidding and play go clockwise in the order people joined the lobby | — |
 | Dead trick | Only when **every** card is cancelled → nobody wins it; **the player who led it leads the next trick** | — |
 | 1-card round | Played normally (no "blind" variant) | — |
@@ -316,8 +316,8 @@ Dead tricks are now detected automatically (no manual dead-trick button needed o
      device (saved between visits; doesn't count toward stats)
 2. Game server: rooms, dealing, moves, reconnecting — tested with bots in the other seats — **done**
    - `src/online/room.ts`: one GameRoom per game — joins by link, host lobby (add bots,
-     remove seats, rules), deals, checks every move, pauses on finished tricks, deals the
-     next round automatically, rematch; a bot plays for anyone who leaves or drops off until
+     remove seats, rules), deals, checks every move, pauses after every trick and every
+     hand until everyone connected taps Ready (the host can continue anyway), rematch; a bot plays for anyone who leaves or drops off until
      they reconnect with the seat token saved on their device
    - Hosts: `server/node-server.ts` (local/home, `npm run server`) and
      `server/cloudflare/worker.ts` (Worker + one Durable Object per room, free plan)
@@ -329,6 +329,23 @@ Dead tricks are now detected automatically (no manual dead-trick button needed o
      `GAME_SERVER_URL` for the Pages build
    - Known limit: a room lives in the server's memory — if Cloudflare restarts the room
      mid-game, that game is lost (saving room state to Durable Object storage is a follow-up)
+3b. Table redesign (online and practice share one table screen, `src/components/PlayTable.tsx`) — **done**
+   - Wide screens (900px and up): a top-down table with one side per player — you at the
+     bottom, then clockwise in turn order; other players' hands as card backs with a count;
+     cards played toward the middle; turn glow, dealer and Led tags
+   - Phones: a list ordered by who led the current trick (left of the dealer while bidding),
+     with each player's played card on their row
+   - Every seat shows its bid status in words: "Bid 3 · Won 1 · needs 2", "on bid ✓",
+     "over by 1 ✗", "can't make it ✗"; the header shows the bid total (over/underbid) and
+     tricks left
+   - The card currently winning a trick is ringed and labelled "Winning" (and "Won" after);
+     cancelled cards are struck through the moment the matching card lands
+   - Bidding: pick a number, see what it does to the total, then **Confirm bid**
+   - After each trick and each hand, play waits until every connected person taps Ready
+     (computer players and Away seats count as ready; with nobody connected the table just
+     waits); the host sees **Continue anyway**. The end of a hand shows this hand's points,
+     totals and who is ready. Practice waits for a tap after each trick and hand.
+   - Design mockups: the "Oh Heck online table mockups" design canvas
 4. Sign-in + history: online games feed the shared stats (with section 9 phase 2) — *next*
 5. Polish: animations, sounds, emoji reactions, rematch
 
@@ -336,7 +353,8 @@ Dead tricks are now detected automatically (no manual dead-trick button needed o
 
 - **Player leaves mid-game:** a bot takes over their seat immediately; if they reconnect, they
   take the seat back (with the bot's tricks and bids so far kept).
-- **Turn timers:** none — turns have no time limit.
+- **Turn timers:** none — turns have no time limit, and the ready pauses have no timer either
+  (the host can continue anyway).
 - **Joining:** anyone with the room link can join **without an account** (as a guest); signing
   in is only needed to have the game count toward saved players and shared stats.
 - **Two separate modes:** *table mode* (real cards, one tablet keeps score — today's app) and

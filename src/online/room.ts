@@ -30,10 +30,12 @@ export interface RoomOptions {
   random?: () => number;
   /** How long a bot "thinks" before moving. */
   botDelay?: number;
-  /** How long a finished trick stays on the table. */
-  trickPause?: number;
-  /** How long the round results show before the next deal. */
-  roundPause?: number;
+}
+
+/** Paused after a trick or a hand until everyone connected is ready (or the host carries on). */
+interface Waiting {
+  kind: 'trick' | 'round';
+  ready: Set<number>;
 }
 
 interface Seat {
@@ -67,23 +69,18 @@ export class GameRoom {
   private game: Game | null = null;
   private hand: HandState | null = null;
   private seed = 0;
-  private showingTrickUntil: number | null = null;
-  private nextRoundAt: number | null = null;
+  private waiting: Waiting | null = null;
   private cancelTimer: (() => void) | null = null;
   private readonly conns = new Map<string, Connection>();
   private readonly clock: RoomClock;
   private readonly random: () => number;
   private readonly botDelay: number;
-  private readonly trickPause: number;
-  private readonly roundPause: number;
 
   constructor(code: string, options: RoomOptions = {}) {
     this.code = code;
     this.clock = options.clock ?? realClock;
     this.random = options.random ?? Math.random;
     this.botDelay = options.botDelay ?? 900;
-    this.trickPause = options.trickPause ?? 1600;
-    this.roundPause = options.roundPause ?? 6000;
   }
 
   /** True when nobody is connected (the host platform may discard the room). */
@@ -103,6 +100,7 @@ export class GameRoom {
     if (seat === null) return;
     this.seats[seat]!.connId = null;
     this.passHostIfGone();
+    this.checkWaiting();
     this.changed();
   }
 
@@ -166,6 +164,20 @@ export class GameRoom {
         const seat = this.requirePlayer(conn);
         return this.apply((h) => playCard(h, seat, msg.card, this.rules));
       }
+      case 'ready': {
+        const seat = this.seatOf(conn);
+        // A late tap (the pause already ended) is harmless: ignore it.
+        if (seat === null || this.phase !== 'playing' || !this.waiting) return;
+        this.waiting.ready.add(seat);
+        this.checkWaiting();
+        return this.changed();
+      }
+      case 'continue':
+        this.requireHost(conn, 'playing');
+        if (!this.waiting) return;
+        this.advanceWaiting();
+        this.checkWaiting();
+        return this.changed();
       default:
         throw new RoomError('Unknown message.');
     }
@@ -206,6 +218,7 @@ export class GameRoom {
       this.seats[seat]!.connId = null;
     }
     this.passHostIfGone();
+    this.checkWaiting();
     this.changed();
   }
 
@@ -228,37 +241,64 @@ export class GameRoom {
     this.hand = dealRound(game, this.seed);
     this.game = syncRound(game, this.hand);
     this.phase = 'playing';
-    this.showingTrickUntil = null;
-    this.nextRoundAt = null;
+    this.waiting = null;
     this.changed();
   }
 
-  /** Apply a move to the hand; pause on finished tricks and schedule the next deal. */
+  /** Apply a move to the hand; a finished trick pauses play until everyone is ready. */
   private apply(move: (hand: HandState) => HandState): void {
     const before = this.hand!;
     const after = move(before);
     this.hand = after;
     this.game = syncRound(this.game!, after);
-    const now = this.clock.now();
-    if (after.tricks.length > before.tricks.length) this.showingTrickUntil = now + this.trickPause;
-    if (after.phase === 'done') this.nextRoundAt = now + this.trickPause + this.roundPause;
+    if (after.tricks.length > before.tricks.length) this.waiting = { kind: 'trick', ready: new Set() };
+    this.checkWaiting();
     this.changed();
+  }
+
+  /** Seats that must tap Ready: connected people. Bots and empty seats never hold up the table. */
+  private mustBeReady(seat: number): boolean {
+    const s = this.seats[seat]!;
+    return s.kind === 'human' && s.connId !== null;
+  }
+
+  /**
+   * Move on once every connected person is ready. With nobody connected the table stays paused
+   * (so an abandoned room doesn't race to the end on its own).
+   */
+  private checkWaiting(): void {
+    if (!this.waiting || this.phase !== 'playing') return;
+    const required = this.seats.map((_, i) => i).filter((i) => this.mustBeReady(i));
+    if (required.length > 0 && required.every((i) => this.waiting!.ready.has(i))) {
+      this.advanceWaiting();
+      this.checkWaiting();
+    }
+  }
+
+  /** End the current pause: after the hand's last trick come the scores, after the scores the next deal. */
+  private advanceWaiting(): void {
+    const waiting = this.waiting!;
+    if (waiting.kind === 'trick' && this.hand!.phase === 'done') {
+      this.waiting = { kind: 'round', ready: new Set() };
+    } else if (waiting.kind === 'trick') {
+      this.waiting = null;
+    } else {
+      this.nextRound();
+    }
   }
 
   private nextRound(): void {
     const game = this.game!;
-    this.nextRoundAt = null;
-    this.showingTrickUntil = null;
+    this.waiting = null;
     if (game.currentRound >= game.rounds.length - 1) {
       this.game = { ...game, status: 'finished', finishedAt: this.clock.now() };
       this.phase = 'finished';
       this.hand = null;
-      return this.changed();
+      return;
     }
     const advanced = { ...game, currentRound: game.currentRound + 1 };
     this.hand = dealRound(advanced, this.seed);
     this.game = syncRound(advanced, this.hand);
-    this.changed();
   }
 
   private botStep(): void {
@@ -277,23 +317,12 @@ export class GameRoom {
   private scheduleNext(): void {
     this.cancelTimer?.();
     this.cancelTimer = null;
-    if (this.phase !== 'playing' || !this.hand) return;
-    const now = this.clock.now();
-    const at = (time: number, fn: () => void) => {
-      this.cancelTimer = this.clock.schedule(() => {
-        this.cancelTimer = null;
-        fn();
-      }, Math.max(0, time - now));
-    };
-    if (this.hand.phase === 'done') return at(this.nextRoundAt ?? now, () => this.nextRound());
-    if (this.showingTrickUntil !== null && this.showingTrickUntil > now) {
-      return at(this.showingTrickUntil, () => {
-        this.showingTrickUntil = null;
-        this.changed();
-      });
-    }
-    this.showingTrickUntil = null;
-    if (this.botControls(this.hand.turn)) at(now + this.botDelay, () => this.botStep());
+    if (this.phase !== 'playing' || !this.hand || this.waiting || this.hand.phase === 'done') return;
+    if (!this.botControls(this.hand.turn)) return;
+    this.cancelTimer = this.clock.schedule(() => {
+      this.cancelTimer = null;
+      this.botStep();
+    }, this.botDelay);
   }
 
   // ---------------------------------------------------------------- views
@@ -303,7 +332,7 @@ export class GameRoom {
   }
 
   viewFor(seat: number | null): RoomView {
-    const now = this.clock.now();
+    const waiting = this.waiting;
     return {
       code: this.code,
       phase: this.phase,
@@ -318,12 +347,14 @@ export class GameRoom {
       rules: this.rules,
       game: this.game,
       hand: this.hand ? this.publicHand(this.hand, seat) : null,
-      nextRoundIn: this.nextRoundAt !== null ? Math.max(0, this.nextRoundAt - now) : null,
+      waiting: waiting
+        ? { kind: waiting.kind, ready: this.seats.map((_, i) => !this.mustBeReady(i) || waiting.ready.has(i)) }
+        : null,
     };
   }
 
   private publicHand(hand: HandState, seat: number | null): PublicHand {
-    const showing = this.showingTrickUntil !== null && this.showingTrickUntil > this.clock.now();
+    const showing = this.waiting?.kind === 'trick';
     return {
       handSize: hand.handSize,
       dealer: hand.dealer,
@@ -341,7 +372,7 @@ export class GameRoom {
       trumpBroken: hand.trumpBroken,
       cardCounts: hand.hands.map((h) => h.length),
       yourHand: seat === null ? [] : hand.hands[seat]!,
-      legal: seat === null || showing ? [] : legalPlays(hand, seat, this.rules),
+      legal: seat === null || this.waiting ? [] : legalPlays(hand, seat, this.rules),
     };
   }
 
@@ -365,7 +396,10 @@ export class GameRoom {
   private requireHost(conn: Connection, phase: RoomPhase): number {
     const seat = this.seatOf(conn);
     if (seat === null || seat !== this.hostSeat) throw new RoomError('Only the host can do that.');
-    if (this.phase !== phase) throw new RoomError(phase === 'lobby' ? 'The game has already started.' : 'The game is still going.');
+    if (this.phase !== phase) {
+      const why = { lobby: 'The game has already started.', playing: 'The game is not in progress.', finished: 'The game is still going.' };
+      throw new RoomError(why[phase]);
+    }
     return seat;
   }
 
@@ -373,7 +407,7 @@ export class GameRoom {
     const seat = this.seatOf(conn);
     if (seat === null) throw new RoomError("You don't have a seat in this game.");
     if (this.phase !== 'playing') throw new RoomError('The game is not in progress.');
-    if (this.showingTrickUntil !== null && this.showingTrickUntil > this.clock.now()) throw new RoomError('One moment — the last trick is still on the table.');
+    if (this.waiting) throw new RoomError('One moment — waiting for everyone to be ready.');
     return seat;
   }
 

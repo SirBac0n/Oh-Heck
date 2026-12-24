@@ -93,7 +93,9 @@ server/         Game server hosts: Node (local/home) and Cloudflare Worker +
                 Durable Object (production); both run the same game room
   state/        Reducer (all game actions + undo), localStorage persistence, wake lock
   components/   Setup, round panel (trump / turn order / bids / tricks),
-                scoreboard, edit-round dialog, end screen
+                scoreboard, edit-round dialog, end screen, and the card table
+                shared by practice and online play (round table on wide
+                screens, play-order list on phones, ready pauses)
   App.tsx       Screen routing + confirm dialogs
 public/         PWA manifest, icon, service worker
 .github/        CI, GitHub Pages deploy, and game-server deploy (manual)

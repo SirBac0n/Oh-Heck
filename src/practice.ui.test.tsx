@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { PracticeScreen } from './components/PracticeScreen';
 import { loadPractice } from './practice/practice';
@@ -17,14 +17,15 @@ async function deal(user: User, cards = '2') {
 /** Take one action for "you" if there is one; returns false when the game is over. */
 async function step(user: User): Promise<boolean> {
   if (screen.queryByRole('button', { name: 'Play again' })) return false;
-  const next = screen.queryByRole('button', { name: /Deal round|See final results/ });
+  const next = screen.queryByRole('button', { name: /Next trick|See the scores|Deal round|See final results/ });
   if (next) {
     await user.click(next);
     return true;
   }
-  const pad = screen.queryByRole('group', { name: 'Your bid' });
+  const pad = screen.queryByRole('radiogroup', { name: 'Your bid' });
   if (pad) {
-    await user.click(within(pad).getByRole('button', { name: '0' }));
+    await user.click(within(pad).getByRole('radio', { name: '0' }));
+    await user.click(screen.getByRole('button', { name: 'Confirm bid: 0' }));
     return true;
   }
   const hand = screen.queryByRole('group', { name: 'Your cards' });
@@ -33,14 +34,14 @@ async function step(user: User): Promise<boolean> {
     await user.click(playable[0]!);
     return true;
   }
-  await new Promise((r) => setTimeout(r, 5));
+  await act(() => new Promise((r) => setTimeout(r, 5)));
   return true;
 }
 
 describe('practice mode', () => {
   it('plays a whole game against bots through the screen', async () => {
     const user = userEvent.setup();
-    render(<PracticeScreen botDelay={0} trickPause={0} />);
+    render(<PracticeScreen botDelay={0} />);
     await user.clear(screen.getByLabelText('Your name'));
     await user.type(screen.getByLabelText('Your name'), 'Seth');
     await user.selectOptions(screen.getByLabelText('Computer players'), '2');
@@ -63,12 +64,19 @@ describe('practice mode', () => {
 
   it('only lets you play legal cards, on your turn', async () => {
     const user = userEvent.setup();
-    render(<PracticeScreen botDelay={0} trickPause={0} />);
+    render(<PracticeScreen botDelay={0} />);
     await deal(user, '5');
     // Bid when it's your turn.
-    const pad = await screen.findByRole('group', { name: 'Your bid' }, { timeout: 3000 });
+    const pad = await screen.findByRole('radiogroup', { name: 'Your bid' }, { timeout: 3000 });
     expect(within(screen.getByRole('group', { name: 'Your cards' })).getAllByRole('button').every((b) => (b as HTMLButtonElement).disabled)).toBe(true);
-    await user.click(within(pad).getByRole('button', { name: '1' }));
+    // Picking a number previews it; nothing is bid until you confirm.
+    expect(screen.getByRole('button', { name: 'Confirm bid' })).toBeDisabled();
+    await user.click(within(pad).getByRole('radio', { name: '2' }));
+    await user.click(within(pad).getByRole('radio', { name: '1' }));
+    expect(screen.getByText(/With your 1, bids/)).toBeInTheDocument();
+    expect(loadPractice()!.hand.bids[0]).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Confirm bid: 1' }));
+    expect(loadPractice()!.hand.bids[0]).toBe(1);
     await waitFor(() => {
       const cards = within(screen.getByRole('group', { name: 'Your cards' })).getAllByRole('button');
       expect(cards.some((b) => !(b as HTMLButtonElement).disabled)).toBe(true);
@@ -83,14 +91,14 @@ describe('practice mode', () => {
 
   it('shows the scores, asks before quitting, and resumes a saved game', async () => {
     const user = userEvent.setup();
-    const { unmount } = render(<PracticeScreen botDelay={10_000} trickPause={0} />);
+    const { unmount } = render(<PracticeScreen botDelay={10_000} />);
     await deal(user);
     await user.click(screen.getByRole('button', { name: 'Scores' }));
     expect(within(screen.getByRole('dialog', { name: 'Scores' })).getByRole('table')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Back to the table' }));
 
     unmount();
-    render(<PracticeScreen botDelay={10_000} trickPause={0} />);
+    render(<PracticeScreen botDelay={10_000} />);
     expect(screen.getByText(/Round 1/)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Quit' }));
@@ -101,16 +109,28 @@ describe('practice mode', () => {
     expect(loadPractice()).toBeNull();
   });
 
-  it('shows a finished trick until it is tapped or times out', async () => {
+  it('keeps a finished trick on the table until you tap Next trick, and waits after each hand', async () => {
     const user = userEvent.setup();
-    render(<PracticeScreen botDelay={0} trickPause={60_000} />);
+    render(<PracticeScreen botDelay={0} />);
     await deal(user, '3');
     let guard = 0;
-    while (!screen.queryByText(/wins the trick|Dead trick/) && guard++ < 200) await step(user);
-    const status = screen.getByRole('status');
-    expect(status).toHaveTextContent(/Tap to continue/);
-    await user.click(within(status).getByRole('button'));
-    expect(screen.queryByText(/Tap to continue/)).not.toBeInTheDocument();
+    while (!screen.queryByRole('button', { name: 'Next trick' }) && guard++ < 200) {
+      // Act for "you", but stop before tapping through the trick.
+      if (screen.queryByRole('button', { name: 'Next trick' })) break;
+      await step(user);
+    }
+    expect(screen.getByRole('status')).toHaveTextContent(/wins the trick|Dead trick/);
+    await act(() => new Promise((r) => setTimeout(r, 30)));
+    // Still there: no timer clears it, and the bots wait.
+    expect(screen.getByRole('button', { name: 'Next trick' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Next trick' }));
+    expect(screen.queryByRole('button', { name: 'Next trick' })).not.toBeInTheDocument();
+
+    guard = 0;
+    while (!screen.queryByRole('button', { name: 'See the scores' }) && guard++ < 200) await step(user);
+    await user.click(screen.getByRole('button', { name: 'See the scores' }));
+    expect(screen.getByRole('region', { name: 'Round results' })).toHaveTextContent(/Round 1 results/);
+    expect(screen.getByRole('button', { name: 'Deal round 2' })).toBeInTheDocument();
   });
 
   it('is reachable from the main navigation', async () => {

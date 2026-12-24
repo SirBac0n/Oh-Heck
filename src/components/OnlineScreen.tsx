@@ -1,11 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { maxAllowedHandSize, scoreRound, standings, winners } from '../engine';
-import { cardId, rankLabel, sameCard, sortHand } from '../cards/deck';
+import { maxAllowedHandSize, standings, winners } from '../engine';
 import { gameServerUrl, NAME_KEY, normalizeServerUrl, RoomConnection, SERVER_KEY, type ConnectionState } from '../online/connection';
 import { isRoomCode, makeRoomCode, MAX_SEATS, MIN_SEATS, normalizeRoomCode, type RoomView } from '../online/protocol';
-import { PlayingCard } from './PracticeScreen';
-import { joinNames, Scoreboard } from './Scoreboard';
-import { SUIT_NAME } from './suits';
+import { PlayTable } from './PlayTable';
+import { joinNames } from './Scoreboard';
 
 interface Props {
   /** Room code from the link (?room=CODE). */
@@ -359,189 +357,36 @@ function Lobby({
 }
 
 function OnlineTable({ view, connection, onLeave }: { view: RoomView; connection: RoomActions; onLeave: () => void }) {
-  const game = view.game!;
   const hand = view.hand!;
   const you = view.you!;
-  const n = view.seats.length;
-  const round = game.rounds[game.currentRound]!;
-  const [scores, setScores] = useState(false);
-  const [confirmLeave, setConfirmLeave] = useState(false);
-  const showing = hand.showingTrick && hand.lastTrick ? hand.lastTrick : null;
-  const tablePlays = showing ? showing.plays : hand.currentTrick;
-  const cancelled = showing ? showing.cancelled : [];
-  const yourTurn = !showing && hand.turn === you && hand.phase !== 'done';
-  const mustBreak = (view.rules.trumpMustBeBroken ?? true) && hand.trump !== null;
-  const leadSeat = showing ? showing.leader : hand.leader;
-  const name = (seat: number) => (seat === you ? 'You' : view.seats[seat]!.name);
-
+  const rules = view.rules;
+  // The hook rule (if on) stops the dealer making the bids add up to the number of tricks.
+  const others = hand.bids.reduce<number>((sum, b, i) => sum + (i === you ? 0 : (b ?? 0)), 0);
+  const forbidden = rules.hookRule && you === hand.dealer && hand.handSize - others >= 0 ? hand.handSize - others : null;
   return (
-    <div className="practice">
-      <header className="practice-bar">
-        <div className="practice-info">
-          <div className="round-title">
-            Round {round.index + 1} <span className="muted">of {game.rounds.length}</span>
-            <span className="playing-cards"> · {round.handSize} card{round.handSize === 1 ? '' : 's'}</span>
-          </div>
-          <div className="playing-facts">
-            <span>
-              Dealer <strong>{view.seats[hand.dealer]!.name}</strong>
-            </span>
-            {mustBreak && <span>{hand.trumpBroken ? 'Trump broken' : 'Trump not broken yet'}</span>}
-            <span>Game {view.code}</span>
-          </div>
-        </div>
-        <div className="practice-trump" aria-label={hand.trumpCard ? `Trump card: ${rankLabel(hand.trumpCard.rank)} of ${SUIT_NAME[hand.trumpCard.suit]}` : 'No trump'}>
-          {hand.trumpCard ? <PlayingCard card={hand.trumpCard} label="Trump card" /> : <span className="no-trump">No trump</span>}
-          <span className="trump-label">Trump</span>
-        </div>
-        <div className="practice-actions">
-          <button type="button" className="secondary" onClick={() => setScores(true)}>
-            Scores
-          </button>
-          <button type="button" className="secondary" onClick={() => setConfirmLeave(true)}>
-            Leave
-          </button>
-        </div>
-      </header>
-
-      <ol className="seats" aria-label="Players">
-        {Array.from({ length: n }, (_, i) => (you + 1 + i) % n).map((seat) => {
-          const s = view.seats[seat]!;
-          const played = tablePlays.findIndex((p) => p.seat === seat);
-          return (
-            <li
-              key={seat}
-              className={`seat ${!showing && hand.turn === seat && hand.phase !== 'done' ? 'turn' : ''} ${showing && showing.winner === seat ? 'won' : ''} ${seat === you ? 'you' : ''}`}
-              aria-current={!showing && hand.turn === seat ? 'step' : undefined}
-            >
-              <span className="seat-name">
-                <span className="seat-player">{seat === you ? `${s.name} (you)` : s.name}</span>
-                {seat === hand.dealer && <span className="tag dealer">D</span>}
-                {seat === leadSeat && hand.phase !== 'bidding' && <span className="tag lead">Led</span>}
-                {s.kind === 'bot' && (
-                  <span className="tag lead" title="Computer player">
-                    CPU
-                  </span>
-                )}
-                {s.botPlaying && (
-                  <span className="tag away" title="Away — a computer is playing for them">
-                    Away
-                  </span>
-                )}
-              </span>
-              <span className="seat-score">{hand.bids[seat] === null ? 'bidding…' : `bid ${hand.bids[seat]} · won ${hand.tricksWon[seat]}`}</span>
-              <span className="seat-card">
-                {played >= 0 ? <PlayingCard card={tablePlays[played]!.card} dim={cancelled[played]} /> : <span className="card-slot" />}
-              </span>
-            </li>
-          );
-        })}
-      </ol>
-
-      <div className="trick-status" role="status">
-        {showing
-          ? showing.winner === null
-            ? 'Dead trick — every card cancelled. Same leader again.'
-            : `${showing.winner === you ? 'You win' : `${name(showing.winner)} wins`} the trick${showing.cancelled.some(Boolean) ? ' (identical cards cancelled)' : ''}.`
-          : hand.phase === 'bidding'
-            ? hand.turn === you
-              ? 'Your bid'
-              : `${name(hand.turn)} is bidding…`
-            : hand.phase === 'playing'
-              ? hand.turn === you
-                ? hand.currentTrick.length === 0
-                  ? 'Your lead'
-                  : 'Your turn'
-                : `${name(hand.turn)} is playing…`
-              : null}
-      </div>
-
-      {hand.phase === 'done' && !showing ? (
-        <RoundResults view={view} />
-      ) : (
-        <section className="your-hand" aria-label="Your hand">
-          {hand.phase === 'bidding' && yourTurn && (
-            <div className="number-pad" role="group" aria-label="Your bid">
-              {Array.from({ length: hand.handSize + 1 }, (_, v) => (
-                <button key={v} type="button" className="number-button" onClick={() => connection.send({ type: 'bid', value: v })}>
-                  {v}
-                </button>
-              ))}
-            </div>
-          )}
-          <div className="hand-cards" role="group" aria-label="Your cards">
-            {sortHand(hand.yourHand, hand.trump).map((card) => {
-              const canPlay = yourTurn && hand.phase === 'playing' && hand.legal.some((c) => sameCard(c, card));
-              return (
-                <PlayingCard
-                  key={cardId(card)}
-                  card={card}
-                  disabled={!canPlay}
-                  dim={yourTurn && hand.phase === 'playing' && !canPlay}
-                  onClick={() => connection.send({ type: 'play', card })}
-                />
-              );
-            })}
-          </div>
-        </section>
-      )}
-
-      {scores && (
-        <div className="dialog-backdrop" role="presentation" onClick={() => setScores(false)}>
-          <div className="dialog wide" role="dialog" aria-modal="true" aria-label="Scores" onClick={(e) => e.stopPropagation()}>
-            <Scoreboard game={game} />
-            <div className="button-row">
-              <button type="button" className="primary" onClick={() => setScores(false)}>
-                Back to the table
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-      {confirmLeave && (
-        <div className="dialog-backdrop" role="presentation" onClick={() => setConfirmLeave(false)}>
-          <div className="dialog small" role="alertdialog" aria-modal="true" aria-labelledby="leave-title" onClick={(e) => e.stopPropagation()}>
-            <h2 id="leave-title">Leave this game?</h2>
-            <p className="muted">A computer player will take over your seat.</p>
-            <div className="button-row">
-              <button type="button" className="secondary" onClick={() => setConfirmLeave(false)}>
-                Stay
-              </button>
-              <button type="button" className="primary danger" onClick={onLeave}>
-                Leave
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function RoundResults({ view }: { view: RoomView }) {
-  const game = view.game!;
-  const round = game.rounds[game.currentRound]!;
-  const points = scoreRound(round, game.rules);
-  const last = game.currentRound === game.rounds.length - 1;
-  return (
-    <section className="panel round-summary" aria-label="Round results">
-      <h2>Round {round.index + 1} results</h2>
-      <ul className="summary-list">
-        {view.seats.map((s, seat) => {
-          const made = round.bids[seat] === round.tricks[seat];
-          return (
-            <li key={seat} className={made ? 'made' : 'missed'}>
-              <span>{seat === view.you ? `${s.name} (you)` : s.name}</span>
-              <span className="muted">
-                bid {round.bids[seat]} · took {round.tricks[seat]}
-              </span>
-              <span className="summary-points">{made ? `+${points[seat]}` : '0'}</span>
-            </li>
-          );
-        })}
-      </ul>
-      <p className="muted">{last ? 'Final results coming up…' : 'Next round is being dealt in a few seconds…'}</p>
-    </section>
+    <PlayTable
+      mode="online"
+      seats={view.seats.map((s) => ({ name: s.name, bot: s.kind === 'bot', away: s.botPlaying }))}
+      you={you}
+      hand={hand}
+      lastTrick={hand.lastTrick}
+      yourHand={hand.yourHand}
+      legal={hand.legal}
+      game={view.game!}
+      rules={rules}
+      forbiddenBid={forbidden}
+      waiting={view.waiting}
+      isHost={view.hostSeat === you}
+      code={view.code}
+      onBid={(value) => connection.send({ type: 'bid', value })}
+      onPlay={(card) => connection.send({ type: 'play', card })}
+      onReady={() => connection.send({ type: 'ready' })}
+      onContinue={() => connection.send({ type: 'continue' })}
+      onLeave={onLeave}
+      leaveLabel="Leave"
+      leaveQuestion="Leave this game?"
+      leaveNote="A computer player will take over your seat."
+    />
   );
 }
 

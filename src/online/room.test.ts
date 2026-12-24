@@ -55,7 +55,7 @@ class FakeConn implements Connection {
 
 function setup(players = ['Seth', 'Mom']) {
   const clock = new FakeClock();
-  const room = new GameRoom('ABCDE', { clock, random: seededRandom(3), botDelay: 100, trickPause: 500, roundPause: 1000 });
+  const room = new GameRoom('ABCDE', { clock, random: seededRandom(3), botDelay: 100 });
   const conns = players.map((name, i) => {
     const c = new FakeConn(`c${i}`);
     room.connect(c);
@@ -65,11 +65,16 @@ function setup(players = ['Seth', 'Mom']) {
   return { clock, room, conns };
 }
 
-/** Let each human with a turn play their first legal card (or bid 0), until nothing changes. */
-function humansAct(room: GameRoom, conns: FakeConn[]) {
+/** Each human taps Ready if play is paused, or plays their first legal card (or bids 0) on their turn. */
+function humansAct(room: GameRoom, conns: FakeConn[], { ready = true } = {}) {
   for (const c of conns) {
     const v = c.view;
-    if (v.phase !== 'playing' || !v.hand || v.you === null || v.hand.turn !== v.you || v.hand.showingTrick) continue;
+    if (v.phase !== 'playing' || !v.hand || v.you === null) continue;
+    if (v.waiting) {
+      if (ready && !v.waiting.ready[v.you]) room.receive(c, { type: 'ready' });
+      continue;
+    }
+    if (v.hand.turn !== v.you) continue;
     if (v.hand.phase === 'bidding') room.receive(c, { type: 'bid', value: 0 });
     else if (v.hand.phase === 'playing' && v.hand.legal[0]) room.receive(c, { type: 'play', card: v.hand.legal[0] });
   }
@@ -189,17 +194,19 @@ describe('a game in progress', () => {
 
     let sawPause = false;
     for (let i = 0; i < 500 && conns[0]!.view.phase === 'playing'; i++) {
-      humansAct(room, conns);
       const v = conns[0]!.view;
       if (v.hand?.showingTrick) {
         sawPause = true;
+        expect(v.waiting?.kind).toBe('trick');
+        expect(v.hand.legal).toEqual([]);
         // Moves are refused while the finished trick is on the table.
         const turnConn = conns.find((c) => c.view.you === v.hand!.turn);
         if (turnConn && v.hand.phase === 'playing') {
           room.receive(turnConn, { type: 'play', card: turnConn.view.hand!.yourHand[0]! });
-          expect(turnConn.errors.at(-1)).toBe('One moment — the last trick is still on the table.');
+          expect(turnConn.errors.at(-1)).toBe('One moment — waiting for everyone to be ready.');
         }
       }
+      humansAct(room, conns);
       clock.advance(100);
     }
     expect(sawPause).toBe(true);
@@ -212,18 +219,72 @@ describe('a game in progress', () => {
     expect(clock.pending).toBe(0);
   });
 
-  it('shows the round results for a while, then deals the next round', () => {
-    const { conns, room, clock } = started(2);
-    for (let i = 0; i < 200 && conns[0]!.view.hand?.phase !== 'done'; i++) {
-      humansAct(room, conns);
-      clock.advance(100);
+  /** Play (tapping Ready through trick pauses) until the room pauses for `kind` with the hand in `phase`. */
+  function playUntil(s: ReturnType<typeof started>, stop: (v: RoomView) => boolean) {
+    for (let i = 0; i < 400 && !stop(s.conns[0]!.view); i++) {
+      humansAct(s.room, s.conns);
+      s.clock.advance(100);
     }
-    const v = conns[0]!.view;
+    return s.conns[0]!.view;
+  }
+
+  it('after a trick, waits for every person to tap Ready — bots never hold it up', () => {
+    const s = started(2);
+    const v = playUntil(s, (x) => x.waiting?.kind === 'trick');
+    expect(v.waiting!.ready).toEqual([false, false, true]);
+    s.clock.advance(60_000);
+    expect(s.conns[0]!.view.waiting?.kind).toBe('trick'); // no timer: it waits
+    s.room.receive(s.conns[0]!, { type: 'ready' });
+    expect(s.conns[1]!.view.waiting!.ready).toEqual([true, false, true]);
+    s.room.receive(s.conns[1]!, { type: 'ready' });
+    expect(s.conns[0]!.view.waiting).toBeNull();
+    expect(s.conns[0]!.view.hand!.showingTrick).toBe(false);
+    s.room.receive(s.conns[1]!, { type: 'ready' }); // a late tap is ignored
+    expect(s.conns[1]!.errors).toEqual([]);
+  });
+
+  it('after the last trick comes the scoreboard pause, then the next deal', () => {
+    const s = started(2);
+    const v = playUntil(s, (x) => x.waiting?.kind === 'round');
     expect(v.hand!.phase).toBe('done');
-    expect(v.nextRoundIn).toBeGreaterThan(0);
-    clock.advance(1600);
-    expect(conns[0]!.view.game!.currentRound).toBe(1);
-    expect(conns[0]!.view.hand!.yourHand).toHaveLength(1);
+    expect(v.hand!.showingTrick).toBe(false);
+    expect(v.game!.currentRound).toBe(0);
+    expect(v.game!.rounds[0]!.phase).toBe('complete');
+    for (const c of s.conns) s.room.receive(c, { type: 'ready' });
+    expect(s.conns[0]!.view.waiting).toBeNull();
+    expect(s.conns[0]!.view.game!.currentRound).toBe(1);
+    expect(s.conns[0]!.view.hand!.yourHand).toHaveLength(1);
+  });
+
+  it('the host can carry on without everyone; others cannot', () => {
+    const s = started(2);
+    playUntil(s, (x) => x.waiting?.kind === 'trick');
+    s.room.receive(s.conns[1]!, { type: 'continue' });
+    expect(s.conns[1]!.errors.at(-1)).toBe('Only the host can do that.');
+    s.room.receive(s.conns[0]!, { type: 'continue' });
+    expect(s.conns[0]!.view.waiting).toBeNull();
+    s.room.receive(s.conns[0]!, { type: 'continue' }); // nothing to skip: ignored
+    expect(s.conns[0]!.errors).toEqual([]);
+  });
+
+  it('someone dropping out while everyone else is ready lets play go on', () => {
+    const s = started(2);
+    playUntil(s, (x) => x.waiting?.kind === 'trick');
+    s.room.receive(s.conns[0]!, { type: 'ready' });
+    s.room.disconnect(s.conns[1]!);
+    expect(s.conns[0]!.view.waiting).toBeNull();
+  });
+
+  it('with nobody connected, a paused table stays paused', () => {
+    const s = started(2);
+    playUntil(s, (x) => x.waiting?.kind === 'trick');
+    s.room.receive(s.conns[0]!, { type: 'leave' });
+    s.room.disconnect(s.conns[1]!);
+    s.clock.advance(60_000);
+    const watcher = new FakeConn('w');
+    s.room.connect(watcher);
+    expect(watcher.view.waiting!.ready).toEqual([true, true, true]);
+    expect(s.clock.pending).toBe(0);
   });
 
   it('a bot plays for someone who leaves; they reclaim the seat with their link token', () => {
@@ -233,7 +294,7 @@ describe('a game in progress', () => {
     room.disconnect(mom);
     expect(conns[0]!.view.seats[1]).toMatchObject({ connected: false, botPlaying: true });
     // Everyone else plays; Mom's seat keeps moving without her.
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 40 && conns[0]!.view.hand?.bids[1] === null; i++) {
       humansAct(room, [conns[0]!]);
       clock.advance(100);
     }
@@ -270,6 +331,14 @@ describe('a game in progress', () => {
     expect(conns[0]!.errors.at(-1)).toBe('The game has already started.');
     room.receive(conns[0]!, { type: 'rematch' });
     expect(conns[0]!.errors.at(-1)).toBe('The game is still going.');
+  });
+
+  it('continue only works during a game', () => {
+    const { conns, room } = setup(['A', 'B', 'C']);
+    room.receive(conns[0]!, { type: 'continue' });
+    expect(conns[0]!.errors.at(-1)).toBe('The game is not in progress.');
+    room.receive(conns[0]!, { type: 'ready' }); // ignored in the lobby
+    expect(conns[0]!.errors).toHaveLength(1);
   });
 
   it('the host can start a rematch after the game; the deal moves on', () => {

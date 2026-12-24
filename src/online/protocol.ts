@@ -19,6 +19,10 @@ export type ClientMessage =
   /** During a game. */
   | { type: 'bid'; value: number }
   | { type: 'play'; card: Card }
+  /** After a trick or a hand: "I've seen it, carry on". */
+  | { type: 'ready' }
+  /** Host only, while waiting for players to be ready: carry on without them. */
+  | { type: 'continue' }
   /** Host only, after a game: same seats, new deal. */
   | { type: 'rematch' }
   | { type: 'leave' };
@@ -50,8 +54,9 @@ export interface PublicHand {
   turn: number;
   leader: number;
   currentTrick: Play[];
-  /** The trick just finished; shown on the table while `showingTrick` is true. */
+  /** The trick just finished; shown on the table while the room waits for everyone (`waiting.kind === 'trick'`). */
   lastTrick: CompletedTrick | null;
+  /** True while the finished trick is on the table (same as `waiting?.kind === 'trick'`). */
   showingTrick: boolean;
   tricksWon: number[];
   deadTricks: number;
@@ -75,8 +80,15 @@ export interface RoomView {
   /** Scoring model (bids, tricks, scores per round) — all public information. */
   game: Game | null;
   hand: PublicHand | null;
-  /** Milliseconds until the next round is dealt automatically (after a round ends). */
-  nextRoundIn: number | null;
+  /** Play is paused after a trick or a hand until every connected person taps Ready. */
+  waiting: WaitingView | null;
+}
+
+export interface WaitingView {
+  /** 'trick': a finished trick is on the table. 'round': the hand is over and the scores are up. */
+  kind: 'trick' | 'round';
+  /** ready[seat]: computer players and seats nobody is connected to always count as ready. */
+  ready: boolean[];
 }
 
 export const MAX_SEATS = 10;

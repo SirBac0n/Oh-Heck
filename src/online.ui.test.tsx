@@ -17,7 +17,7 @@ function inMemoryServer() {
   let id = 0;
   const factory: SocketFactory = (url) => {
     const code = url.split('/').pop()!;
-    if (!rooms.has(code)) rooms.set(code, new GameRoom(code, { botDelay: 0, trickPause: 0, roundPause: 0 }));
+    if (!rooms.has(code)) rooms.set(code, new GameRoom(code, { botDelay: 0 }));
     const room = rooms.get(code)!;
     const conn: Connection = {
       id: `ui${id++}`,
@@ -60,10 +60,15 @@ function directPlayer(room: GameRoom, name: string) {
 
 afterEach(() => window.history.replaceState(null, '', '/'));
 
-/** Your turn: bid 0 or play the first playable card; otherwise wait a moment. */
+/** Tap Ready when play is paused; on your turn bid 0 or play the first playable card; otherwise wait a moment. */
 async function act(user: User) {
-  const pad = screen.queryByRole('group', { name: 'Your bid' });
-  if (pad) return user.click(within(pad).getByRole('button', { name: '0' }));
+  const ready = screen.queryByRole('button', { name: /Next trick|See the scores|Deal round|Ready for round|See final results/ });
+  if (ready) return user.click(ready);
+  const pad = screen.queryByRole('radiogroup', { name: 'Your bid' });
+  if (pad) {
+    await user.click(within(pad).getByRole('radio', { name: '0' }));
+    return user.click(screen.getByRole('button', { name: 'Confirm bid: 0' }));
+  }
   const cards = screen.queryByRole('group', { name: 'Your cards' });
   const playable = cards ? within(cards).queryAllByRole('button').find((b) => !(b as HTMLButtonElement).disabled) : undefined;
   if (playable) return user.click(playable);
@@ -157,6 +162,53 @@ describe('online play', () => {
     expect(await screen.findByRole('heading', { name: 'Play online' })).toBeInTheDocument();
     await waitFor(() => expect(host.view().seats[1]).toMatchObject({ name: 'Seth', botPlaying: true }));
     expect(window.location.search).toBe('');
+  });
+
+  it('waits for everyone after a trick; the host can carry on without them', async () => {
+    const user = userEvent.setup();
+    const server = inMemoryServer();
+    server.connect('MNPQR').close();
+    const room = server.rooms.get('MNPQR')!;
+    const host = directPlayer(room, 'Mom');
+    window.history.replaceState(null, '', '/?room=MNPQR');
+    render(<App initial={initialState} repository={new MemoryRepository()} connectOnline={server.connect} />);
+    await user.type(await screen.findByLabelText('Your name'), 'Seth');
+    await user.click(screen.getByRole('button', { name: 'Join game' }));
+    await screen.findByText('Waiting for Mom to start the game…');
+    host.send({ type: 'addBot' });
+    host.send({ type: 'setRules', rules: { ...host.view().rules, maxHandSize: 3 } });
+    host.send({ type: 'start' });
+    await screen.findByText(/Round 1/);
+
+    // Mom (driven directly) bids 0 and plays her first legal card; Seth plays through the screen.
+    const momActs = () => {
+      const v = host.view();
+      if (!v.hand || v.waiting || v.hand.turn !== v.you) return;
+      if (v.hand.phase === 'bidding') host.send({ type: 'bid', value: 0 });
+      else if (v.hand.legal[0]) host.send({ type: 'play', card: v.hand.legal[0] });
+    };
+    for (let i = 0; i < 200 && !screen.queryByRole('button', { name: 'Next trick' }); i++) {
+      momActs();
+      const pad = screen.queryByRole('radiogroup', { name: 'Your bid' });
+      if (pad) {
+        await user.click(within(pad).getByRole('radio', { name: '0' }));
+        await user.click(screen.getByRole('button', { name: 'Confirm bid: 0' }));
+        continue;
+      }
+      const playable = within(screen.getByRole('group', { name: 'Your cards' }))
+        .queryAllByRole('button')
+        .find((b) => !(b as HTMLButtonElement).disabled);
+      if (playable) await user.click(playable);
+      else await new Promise((r) => setTimeout(r, 5));
+    }
+    await user.click(screen.getByRole('button', { name: 'Next trick' }));
+    expect(await screen.findByRole('button', { name: "✓ You're ready" })).toBeDisabled();
+    expect(screen.getByText('Waiting for Mom')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Continue anyway' })).not.toBeInTheDocument(); // Seth isn't the host
+
+    host.send({ type: 'continue' });
+    await waitFor(() => expect(screen.queryByRole('button', { name: "✓ You're ready" })).not.toBeInTheDocument());
+    expect(host.view().waiting).toBeNull();
   });
 
   it('tells a newcomer when the game has already started', async () => {

@@ -32,7 +32,7 @@ async function client(port: number, code: string) {
 
 describe('local game server', () => {
   it('runs a full online game over real WebSockets with two people and a bot', async () => {
-    server = await startGameServer({ port: 0, host: '127.0.0.1', room: { botDelay: 1, trickPause: 2, roundPause: 2 } });
+    server = await startGameServer({ port: 0, host: '127.0.0.1', room: { botDelay: 1 } });
     const seth = await client(server.port, 'abcde');
     const mom = await client(server.port, 'ABCDE');
     seth.send({ type: 'join', name: 'Seth' });
@@ -51,8 +51,16 @@ describe('local game server', () => {
     await seth.until(() => {
       for (const p of players) {
         const v = p.view()!;
-        if (v.phase !== 'playing' || !v.hand || v.hand.turn !== v.you || v.hand.showingTrick) continue;
-        const key = `${v.you}-${v.game!.currentRound}-${v.hand.phase}-${v.hand.tricksWon.join()}-${v.hand.currentTrick.length}`;
+        if (v.phase !== 'playing' || !v.hand || v.you === null) continue;
+        const key = `${v.you}-${v.game!.currentRound}-${v.hand.phase}-${v.hand.tricksWon.join()}-${v.hand.currentTrick.length}-${v.waiting?.kind}`;
+        if (v.waiting) {
+          if (!v.waiting.ready[v.you] && !sent.has(key)) {
+            sent.add(key);
+            p.send({ type: 'ready' });
+          }
+          continue;
+        }
+        if (v.hand.turn !== v.you) continue;
         if (sent.has(key)) continue;
         sent.add(key);
         if (v.hand.phase === 'bidding') p.send({ type: 'bid', value: 0 });
