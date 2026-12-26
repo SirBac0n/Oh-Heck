@@ -333,6 +333,19 @@ describe('a game in progress', () => {
     expect(conns[0]!.errors.at(-1)).toBe('The game is still going.');
   });
 
+  it('answers a ping with a pong', () => {
+    const { conns, room } = setup(['A']);
+    const sent: unknown[] = [];
+    const conn = conns[0]!;
+    const original = conn.send.bind(conn);
+    conn.send = (m) => {
+      sent.push(m);
+      original(m);
+    };
+    room.receive(conn, { type: 'ping' });
+    expect(sent).toEqual([{ type: 'pong' }]);
+  });
+
   it('continue only works during a game', () => {
     const { conns, room } = setup(['A', 'B', 'C']);
     room.receive(conns[0]!, { type: 'continue' });

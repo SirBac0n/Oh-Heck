@@ -2644,13 +2644,16 @@ body:has(.play-screen) #root,
   .play-screen .trick-status {
     font-size: 0.95rem;
   }
+  /* Up to 11 bids (0–10) on one row. */
   .play-screen .number-pad {
-    grid-template-columns: repeat(auto-fill, minmax(38px, 1fr));
-    gap: 5px;
+    grid-template-columns: repeat(auto-fit, minmax(26px, 1fr));
+    gap: 4px;
   }
   .play-screen .number-button {
-    min-height: 38px;
-    font-size: 1.1rem;
+    min-height: 40px;
+    min-width: 0;
+    padding: 0;
+    font-size: 1.05rem;
   }
   .play-screen .bid-picker {
     display: flex;
@@ -2730,6 +2733,16 @@ body:has(.play-screen) #root,
   }
   .seat-list.compact .status-chip {
     font-size: 0.7rem;
+  }
+  /* Bidding: the picker needs room, so the hand and the one-line rows get a little smaller. */
+  .play-screen .your-hand:has(.bid-picker) .hand-cards {
+    --hand-w: clamp(40px, 6.6vh, 52px);
+  }
+  .seat-list.compact .sl-row {
+    min-height: 23px;
+  }
+  .play-screen .your-hand:has(.bid-picker) {
+    gap: 6px;
   }
   /* A slimmer nav bar while a game is on screen. */
   body:has(.play-screen) .nav-bar {

@@ -25,12 +25,15 @@ export type ClientMessage =
   | { type: 'continue' }
   /** Host only, after a game: same seats, new deal. */
   | { type: 'rematch' }
-  | { type: 'leave' };
+  | { type: 'leave' }
+  /** "Are you still there?" — the server answers with a pong. Lets a phone spot a dead connection. */
+  | { type: 'ping' };
 
 export type ServerMessage =
   | { type: 'welcome'; seat: number; token: string }
   | { type: 'state'; view: RoomView }
-  | { type: 'error'; message: string };
+  | { type: 'error'; message: string }
+  | { type: 'pong' };
 
 export type RoomPhase = 'lobby' | 'playing' | 'finished';
 

@@ -115,6 +115,32 @@ describe('phone list', () => {
   });
 });
 
+describe('phone list columns', () => {
+  const six = ['Seth', 'Mom', 'Dad', 'Sam', 'Ada', 'Bix'];
+  function bidding(mode: 'online' | 'practice') {
+    const base = props({ mode });
+    return {
+      ...base,
+      seats: six.map((name) => ({ name, bot: false, away: false })),
+      hand: hand({ phase: 'bidding', dealer: 5, bids: [null, null, null, null, null, null], turn: 0, tricksWon: [0, 0, 0, 0, 0, 0], cardCounts: [3, 3, 3, 3, 3, 3] }),
+    };
+  }
+
+  it('online: one column of players in turn order, even with many players', () => {
+    layout(false);
+    render(<PlayTable {...bidding('online')} />);
+    const list = screen.getByRole('list', { name: 'Players' });
+    expect(list).not.toHaveClass('two-col');
+    expect(within(list).getAllByRole('listitem').map((r) => r.querySelector('.seat-player')!.textContent)).toEqual(['You', 'Mom', 'Dad', 'Sam', 'Ada', 'Bix']);
+  });
+
+  it('practice keeps two columns while bidding with many players', () => {
+    layout(false);
+    render(<PlayTable {...bidding('practice')} />);
+    expect(screen.getByRole('list', { name: 'Players' })).toHaveClass('two-col');
+  });
+});
+
 describe('round table', () => {
   it('seats everyone around the table with card backs and counts; you sit at the bottom', () => {
     const media = layout(true);

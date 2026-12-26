@@ -427,7 +427,7 @@ function SeatList(props: WithDerived) {
       <h2 className="list-heading">
         {bidding ? 'Bid order · left of the dealer first' : `This trick, in play order · ${first === you ? 'you' : seats[first]!.name} led`}
       </h2>
-      <ol className={`seat-list ${bidding || n >= 8 ? 'compact' : ''} ${bidding && n >= 6 ? 'two-col' : ''}`} aria-label="Players">
+      <ol className={`seat-list ${bidding || n >= 8 ? 'compact' : ''} ${bidding && n >= 6 && props.mode === 'practice' ? 'two-col' : ''}`} aria-label="Players">
         {playOrder(first, n).map((seat) => {
           const s = seats[seat]!;
           const i = d.plays.findIndex((p) => p.seat === seat);

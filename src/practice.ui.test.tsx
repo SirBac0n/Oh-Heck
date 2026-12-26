@@ -116,7 +116,7 @@ describe('practice mode', () => {
     let guard = 0;
     // Bid and play for "you", but never tap through a pause: that's what's being tested.
     while (!screen.queryByRole('button', { name: 'Next trick' }) && guard++ < 200) await step(user, { tapThrough: false });
-    expect(screen.getByRole('status')).toHaveTextContent(/wins the trick|Dead trick/);
+    expect(screen.getByRole('status')).toHaveTextContent(/wins? the trick|Dead trick/);
     await act(() => new Promise((r) => setTimeout(r, 30)));
     // Still there: no timer clears it, and the bots wait.
     expect(screen.getByRole('button', { name: 'Next trick' })).toBeInTheDocument();

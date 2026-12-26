@@ -346,6 +346,11 @@ Dead tricks are now detected automatically (no manual dead-trick button needed o
      waits); the host sees **Continue anyway**. The end of a hand shows this hand's points,
      totals and who is ready. Practice waits for a tap after each trick and hand.
    - Design mockups: the "Oh Heck online table mockups" design canvas
+   - Fits one screen with no scrolling (phones to laptops); online phones show one column of
+     players in turn order
+   - Phones: the connection checks in every 20 s and right after each tap or when the app comes
+     back to the front; if the server doesn't answer within a few seconds it reconnects, and a
+     Ready tapped meanwhile is sent again (for that same pause only)
 4. Sign-in + history: online games feed the shared stats (with section 9 phase 2) — *next*
 5. Polish: animations, sounds, emoji reactions, rematch
 

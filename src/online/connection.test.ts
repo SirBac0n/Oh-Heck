@@ -33,7 +33,15 @@ class FakeSocket implements SocketLike {
   }
 }
 
+/** Every connection a test makes, closed afterwards so none keeps listening for wake-ups. */
+const made: RoomConnection[] = [];
+function track(c: RoomConnection): RoomConnection {
+  made.push(c);
+  return c;
+}
+
 afterEach(() => {
+  for (const c of made.splice(0)) c.close();
   FakeSocket.all = [];
   vi.useRealTimers();
 });
@@ -42,7 +50,7 @@ const view = { code: 'ABCDE', phase: 'lobby', you: 0 } as RoomView;
 
 describe('RoomConnection', () => {
   it('connects to /room/CODE, joins, saves the seat token and passes on state and errors', () => {
-    const c = new RoomConnection('ABCDE', 'ws://srv', (u) => new FakeSocket(u));
+    const c = track(new RoomConnection('ABCDE', 'ws://srv', (u) => new FakeSocket(u)));
     const socket = FakeSocket.all[0]!;
     expect(socket.url).toBe('ws://srv/room/ABCDE');
     const states: string[] = [];
@@ -68,7 +76,7 @@ describe('RoomConnection', () => {
     vi.useFakeTimers();
     localStorage.setItem('oh-heck-online:seat:QWERT', 'tok-9');
     localStorage.setItem(NAME_KEY, 'Mom');
-    const c = new RoomConnection('QWERT', 'ws://srv', (u) => new FakeSocket(u));
+    const c = track(new RoomConnection('QWERT', 'ws://srv', (u) => new FakeSocket(u)));
     FakeSocket.all[0]!.serverOpens();
     expect(FakeSocket.all[0]!.sent).toEqual([{ type: 'join', name: 'Mom', token: 'tok-9' }]);
     FakeSocket.all[0]!.serverDrops();
@@ -84,8 +92,94 @@ describe('RoomConnection', () => {
     expect(c.current.status).toBe('open');
   });
 
+  /** A paused view: waiting after `tricks` tricks of round 0, with `you` ready or not. */
+  const paused = (kind: 'trick' | 'round', tricks: number, youReady: boolean) =>
+    ({
+      code: 'PLMNK',
+      phase: 'playing',
+      you: 0,
+      game: { currentRound: 0 },
+      hand: { tricksWon: [tricks, 0], deadTricks: 0 },
+      waiting: { kind, ready: [youReady, false] },
+    }) as unknown as RoomView;
+
+  it('spots a connection that looks open but is dead after you tap something, and reconnects', () => {
+    vi.useFakeTimers();
+    localStorage.setItem('oh-heck-online:seat:PLMNK', 'tok');
+    const c = track(new RoomConnection('PLMNK', 'ws://srv', (u) => new FakeSocket(u)));
+    const s = FakeSocket.all[0]!;
+    s.serverOpens();
+    s.serverSends({ type: 'state', view: paused('trick', 1, false) });
+    c.send({ type: 'ready' }); // the phone slept: nothing comes back
+    expect(s.sent.at(-1)).toEqual({ type: 'ready' });
+    vi.advanceTimersByTime(3999);
+    expect(FakeSocket.all).toHaveLength(1);
+    vi.advanceTimersByTime(1);
+    expect(FakeSocket.all).toHaveLength(2);
+    expect(c.current.status).toBe('reconnecting');
+    // Back in: rejoin, and the Ready for this same pause goes again.
+    const s2 = FakeSocket.all[1]!;
+    s2.serverOpens();
+    s2.serverSends({ type: 'state', view: paused('trick', 1, false) });
+    expect(s2.sent).toEqual([{ type: 'join', name: 'Player', token: 'tok' }, { type: 'ready' }]);
+    s2.serverSends({ type: 'state', view: paused('trick', 1, true) }); // confirmed
+    s2.serverSends({ type: 'state', view: paused('round', 1, false) }); // the next pause is yours to tap
+    expect(s2.sent.filter((m) => (m as { type: string }).type === 'ready')).toHaveLength(1);
+    c.close();
+  });
+
+  it('never carries a Ready over to the next pause', () => {
+    const c = track(new RoomConnection('PLMNK', 'ws://srv', (u) => new FakeSocket(u)));
+    const s = FakeSocket.all[0]!;
+    s.serverOpens();
+    s.serverSends({ type: 'state', view: paused('trick', 3, false) });
+    c.send({ type: 'ready' });
+    // Everyone was ready, and the last trick's pause went straight to the scores.
+    s.serverSends({ type: 'state', view: paused('round', 3, false) });
+    expect(s.sent.filter((m) => (m as { type: string }).type === 'ready')).toHaveLength(1);
+    c.close();
+  });
+
+  it('a tap while disconnected reconnects at once instead of waiting out the back-off', () => {
+    vi.useFakeTimers();
+    const c = track(new RoomConnection('PLMNK', 'ws://srv', (u) => new FakeSocket(u)));
+    FakeSocket.all[0]!.serverOpens();
+    FakeSocket.all[0]!.serverDrops();
+    vi.advanceTimersByTime(500);
+    FakeSocket.all[1]!.serverDrops(); // now waiting a second before trying again
+    expect(FakeSocket.all).toHaveLength(2);
+    c.send({ type: 'ready' });
+    expect(c.current.error).toMatch(/Not connected/);
+    expect(FakeSocket.all).toHaveLength(3);
+    c.send({ type: 'ready' }); // already connecting: no extra socket
+    expect(FakeSocket.all).toHaveLength(3);
+    c.close();
+  });
+
+  it('checks in regularly, and when you come back to the app', () => {
+    vi.useFakeTimers();
+    const c = track(new RoomConnection('PLMNK', 'ws://srv', (u) => new FakeSocket(u)));
+    const s = FakeSocket.all[0]!;
+    s.serverOpens();
+    vi.advanceTimersByTime(20_000);
+    expect(s.sent).toEqual([{ type: 'ping' }]);
+    s.serverSends({ type: 'pong' });
+    vi.advanceTimersByTime(8_000);
+    expect(FakeSocket.all).toHaveLength(1); // it answered: still the same connection
+
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(s.sent).toEqual([{ type: 'ping' }, { type: 'ping' }]);
+    vi.advanceTimersByTime(4_000); // no answer this time
+    expect(FakeSocket.all).toHaveLength(2);
+    window.dispatchEvent(new Event('online')); // the new socket is still connecting: leave it be
+    expect(FakeSocket.all).toHaveLength(2);
+    c.close();
+    vi.advanceTimersByTime(60_000);
+    expect(FakeSocket.all).toHaveLength(2); // closed for good: no more checks
+  });
+
   it('leaving forgets the seat and stops reconnecting', () => {
-    const c = new RoomConnection('ZXCVB', 'ws://srv', (u) => new FakeSocket(u));
+    const c = track(new RoomConnection('ZXCVB', 'ws://srv', (u) => new FakeSocket(u)));
     const s = FakeSocket.all[0]!;
     s.serverOpens();
     s.serverSends({ type: 'welcome', seat: 2, token: 'tok' });
@@ -97,19 +191,19 @@ describe('RoomConnection', () => {
   });
 
   it('reports a refused address instead of crashing', () => {
-    const c = new RoomConnection('ZXCVB', 'nonsense', () => {
+    const c = track(new RoomConnection('ZXCVB', 'nonsense', () => {
       throw new SyntaxError("Failed to construct 'WebSocket': The URL 'nonsense/room/ZXCVB' is invalid.");
-    });
+    }));
     expect(c.current.status).toBe('failed');
     expect(c.current.error).toMatch(/Can't connect to the game server at nonsense\. Failed to construct/);
-    const empty = new RoomConnection('ZXCVB', '', () => {
+    const empty = track(new RoomConnection('ZXCVB', '', () => {
       throw new Error('');
-    });
+    }));
     expect(empty.current.error).toBe("Can't connect to the game server at (no address).");
   });
 
   it('unsubscribes listeners', () => {
-    const c = new RoomConnection('ZXCVB', 'ws://srv', (u) => new FakeSocket(u));
+    const c = track(new RoomConnection('ZXCVB', 'ws://srv', (u) => new FakeSocket(u)));
     const fn = vi.fn();
     const off = c.subscribe(fn);
     off();

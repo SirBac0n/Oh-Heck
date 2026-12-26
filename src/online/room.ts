@@ -130,6 +130,8 @@ export class GameRoom {
         return this.join(conn, msg.name, msg.token);
       case 'leave':
         return this.leave(conn);
+      case 'ping':
+        return conn.send({ type: 'pong' });
       case 'addBot':
         this.requireHost(conn, 'lobby');
         if (this.seats.length >= MAX_SEATS) throw new RoomError(`A game can have at most ${MAX_SEATS} players.`);
