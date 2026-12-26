@@ -5,6 +5,8 @@ interface Props {
   onNavigate: (view: MainView) => void;
   /** Label for the play tab ("New game", or "Back to game" while one is running). */
   playLabel: string;
+  /** You're in an online room: mark the Online tab so you can find your way back. */
+  onlineLive?: boolean;
 }
 
 const TABS: { view: MainView; label?: string }[] = [
@@ -15,7 +17,7 @@ const TABS: { view: MainView; label?: string }[] = [
   { view: 'players', label: 'Players' },
 ];
 
-export function NavBar({ current, onNavigate, playLabel }: Props) {
+export function NavBar({ current, onNavigate, playLabel, onlineLive = false }: Props) {
   return (
     <nav className="nav-bar" aria-label="Main">
       <span className="nav-title">
@@ -28,9 +30,13 @@ export function NavBar({ current, onNavigate, playLabel }: Props) {
             type="button"
             className={`nav-tab ${current === view ? 'selected' : ''}`}
             aria-current={current === view ? 'page' : undefined}
+            aria-label={view === 'online' && onlineLive && current !== 'online' ? 'Online (game in progress)' : undefined}
             onClick={() => onNavigate(view)}
           >
             {label ?? playLabel}
+            {view === 'online' && onlineLive && current !== 'online' && (
+              <span className="live-dot" aria-hidden="true" />
+            )}
           </button>
         ))}
       </div>

@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { createGame, HOUSE_RULES, type Game } from '../engine';
 import type { Card } from '../cards/deck';
 import type { CompletedTrick } from '../cards/hand';
-import { PlayTable, type PlayTableProps, type TableHand } from './PlayTable';
+import { PlayTable, type PlayTableProps, type TableHand, handColumns } from './PlayTable';
 
 const card = (rank: number, suit: Card['suit'], copy = 0): Card => ({ rank, suit, copy }) as Card;
 const NAMES = ['Seth', 'Mom', 'Dad', 'Sam'];
@@ -267,4 +267,11 @@ it('without matchMedia, falls back to the phone list', () => {
   render(<PlayTable {...props()} />);
   expect(screen.queryByRole('region', { name: 'Table' })).not.toBeInTheDocument();
   expect(screen.getByRole('list', { name: 'Players' })).toBeInTheDocument();
+});
+
+describe('hand rows on a phone', () => {
+  it('keeps up to 5 cards on one row and splits more into two even rows', () => {
+    expect([1, 2, 5, 6, 7, 9, 10].map(handColumns)).toEqual([1, 2, 5, 3, 4, 5, 5]);
+    expect(handColumns(0)).toBe(1);
+  });
 });

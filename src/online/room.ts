@@ -30,6 +30,12 @@ export interface RoomOptions {
   random?: () => number;
   /** How long a bot "thinks" before moving. */
   botDelay?: number;
+  /**
+   * How long a dropped player keeps their seat to themselves before a bot plays for them and
+   * hosting moves on. Phones drop the connection when you switch apps or tabs, so a short absence
+   * just pauses on their turn instead of handing it to a bot.
+   */
+  takeoverDelay?: number;
 }
 
 /** Paused after a trick or a hand until everyone connected is ready (or the host carries on). */
@@ -43,8 +49,10 @@ interface Seat {
   kind: 'human' | 'bot';
   /** Secret that lets a player reclaim this seat after a dropped connection. */
   token: string | null;
-  /** Connection currently controlling the seat (null: disconnected → a bot plays for them). */
+  /** Connection currently controlling the seat (null: disconnected). */
   connId: string | null;
+  /** When the seat lost its connection (a bot takes over once the takeover delay has passed). */
+  goneSince: number | null;
 }
 
 const realClock: RoomClock = {
@@ -75,12 +83,15 @@ export class GameRoom {
   private readonly clock: RoomClock;
   private readonly random: () => number;
   private readonly botDelay: number;
+  private readonly takeoverDelay: number;
+  private cancelTakeover: (() => void) | null = null;
 
   constructor(code: string, options: RoomOptions = {}) {
     this.code = code;
     this.clock = options.clock ?? realClock;
     this.random = options.random ?? Math.random;
     this.botDelay = options.botDelay ?? 900;
+    this.takeoverDelay = options.takeoverDelay ?? 60_000;
   }
 
   /** True when nobody is connected (the host platform may discard the room). */
@@ -99,6 +110,7 @@ export class GameRoom {
     const seat = this.seatOf(conn);
     if (seat === null) return;
     this.seats[seat]!.connId = null;
+    this.seats[seat]!.goneSince = this.clock.now();
     this.passHostIfGone();
     this.checkWaiting();
     this.changed();
@@ -120,6 +132,8 @@ export class GameRoom {
   close(): void {
     this.cancelTimer?.();
     this.cancelTimer = null;
+    this.cancelTakeover?.();
+    this.cancelTakeover = null;
   }
 
   // ---------------------------------------------------------------- messages
@@ -135,7 +149,7 @@ export class GameRoom {
       case 'addBot':
         this.requireHost(conn, 'lobby');
         if (this.seats.length >= MAX_SEATS) throw new RoomError(`A game can have at most ${MAX_SEATS} players.`);
-        this.seats.push({ name: this.botName(), kind: 'bot', token: null, connId: null });
+        this.seats.push({ name: this.botName(), kind: 'bot', token: null, connId: null, goneSince: null });
         return this.changed();
       case 'removeSeat': {
         const host = this.requireHost(conn, 'lobby');
@@ -194,6 +208,7 @@ export class GameRoom {
       previous?.send({ type: 'error', message: 'This seat was opened on another device.' });
       this.detach(conn);
       seat.connId = conn.id;
+      seat.goneSince = null;
       if (this.hostSeat === null) this.hostSeat = existing;
       conn.send({ type: 'welcome', seat: existing, token: seat.token! });
       return this.changed();
@@ -203,7 +218,7 @@ export class GameRoom {
     if (this.seatOf(conn) !== null) throw new RoomError("You're already in this game.");
     const name = this.uniqueName(rawName.trim().slice(0, 16) || 'Player');
     const seatToken = newId();
-    this.seats.push({ name, kind: 'human', token: seatToken, connId: conn.id });
+    this.seats.push({ name, kind: 'human', token: seatToken, connId: conn.id, goneSince: null });
     const seat = this.seats.length - 1;
     if (this.hostSeat === null) this.hostSeat = seat;
     conn.send({ type: 'welcome', seat, token: seatToken });
@@ -216,8 +231,9 @@ export class GameRoom {
     if (this.phase === 'lobby') {
       this.removeSeat(seat);
     } else {
-      // Mid-game: a bot takes over; the link still lets them come back.
+      // Mid-game: a bot takes over straight away; the link still lets them come back.
       this.seats[seat]!.connId = null;
+      this.seats[seat]!.goneSince = null;
     }
     this.passHostIfGone();
     this.checkWaiting();
@@ -314,6 +330,29 @@ export class GameRoom {
   private changed(): void {
     this.broadcast();
     this.scheduleNext();
+    this.scheduleTakeover();
+  }
+
+  /** Wake up when the next dropped player's seat is due to pass to a bot (and hosting on). */
+  private scheduleTakeover(): void {
+    this.cancelTakeover?.();
+    this.cancelTakeover = null;
+    const now = this.clock.now();
+    const due = this.seats
+      .filter((s) => s.kind === 'human' && s.connId === null && s.goneSince !== null && now - s.goneSince < this.takeoverDelay)
+      .map((s) => s.goneSince! + this.takeoverDelay - now);
+    if (due.length === 0) return;
+    this.cancelTakeover = this.clock.schedule(() => {
+      this.cancelTakeover = null;
+      this.passHostIfGone();
+      this.changed();
+    }, Math.min(...due));
+  }
+
+  /** A disconnected player still inside the takeover delay: their seat waits for them. */
+  private holding(seat: number): boolean {
+    const s = this.seats[seat]!;
+    return s.kind === 'human' && s.connId === null && s.goneSince !== null && this.clock.now() - s.goneSince < this.takeoverDelay;
   }
 
   private scheduleNext(): void {
@@ -340,11 +379,11 @@ export class GameRoom {
       phase: this.phase,
       hostSeat: this.hostSeat,
       you: seat,
-      seats: this.seats.map((s) => ({
+      seats: this.seats.map((s, i) => ({
         name: s.name,
         kind: s.kind,
         connected: s.connId !== null,
-        botPlaying: s.kind === 'human' && s.connId === null && this.phase !== 'lobby',
+        botPlaying: s.kind === 'human' && s.connId === null && this.phase !== 'lobby' && !this.holding(i),
       })),
       rules: this.rules,
       game: this.game,
@@ -392,7 +431,7 @@ export class GameRoom {
 
   private botControls(seat: number): boolean {
     const s = this.seats[seat]!;
-    return s.kind === 'bot' || s.connId === null;
+    return s.kind === 'bot' || (s.connId === null && !this.holding(seat));
   }
 
   private requireHost(conn: Connection, phase: RoomPhase): number {
@@ -423,7 +462,7 @@ export class GameRoom {
 
   /** If the host has gone, hand hosting to the first connected human. */
   private passHostIfGone(): void {
-    if (this.hostSeat !== null && this.seats[this.hostSeat]?.connId) return;
+    if (this.hostSeat !== null && (this.seats[this.hostSeat]?.connId || this.holding(this.hostSeat))) return;
     const next = this.seats.findIndex((s) => s.kind === 'human' && s.connId !== null);
     this.hostSeat = next >= 0 ? next : this.hostSeat !== null && this.seats[this.hostSeat] ? this.hostSeat : null;
   }

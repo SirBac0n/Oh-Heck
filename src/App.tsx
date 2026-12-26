@@ -58,6 +58,10 @@ function Main({ initial, connectOnline }: { initial?: AppState; connectOnline?: 
   const [viewScoreboard, setViewScoreboard] = useState(false);
   const [linkRoom] = useState(roomFromUrl);
   const [view, setView] = useState<MainView>(linkRoom ? 'online' : 'play');
+  // Once opened, the online screen stays mounted (hidden on other tabs) so switching tabs
+  // doesn't close your connection or drop you out of the room.
+  const [onlineOpened, setOnlineOpened] = useState(view === 'online');
+  const [inRoom, setInRoom] = useState(false);
   const [openGameId, setOpenGameId] = useState<string | null>(null);
   const [openPlayerId, setOpenPlayerId] = useState<string | null>(null);
   const history = useHistory();
@@ -83,20 +87,26 @@ function Main({ initial, connectOnline }: { initial?: AppState; connectOnline?: 
 
   const navigate = (next: MainView) => {
     setView(next);
+    if (next === 'online') setOnlineOpened(true);
     setOpenGameId(null);
     setOpenPlayerId(null);
   };
   const playLabel = !game ? 'New game' : game.status === 'playing' ? 'Back to game' : 'Results';
-  const nav = <NavBar current={view} onNavigate={navigate} playLabel={playLabel} />;
+  const nav = <NavBar current={view} onNavigate={navigate} playLabel={playLabel} onlineLive={inRoom} />;
+  const online = onlineOpened ? (
+    <div className="online-host" hidden={view !== 'online'}>
+      <OnlineScreen initialCode={linkRoom} connect={connectOnline} onRoomChange={(code) => setInRoom(code !== null)} />
+    </div>
+  ) : null;
 
-  if (view === 'online') {
-    return (
-      <>
-        {nav}
-        <OnlineScreen initialCode={linkRoom} connect={connectOnline} />
-      </>
-    );
-  }
+  return (
+    <>
+      {view === 'online' ? nav : renderPage()}
+      {online}
+    </>
+  );
+
+  function renderPage() {
 
   if (view === 'practice') {
     return (
@@ -198,6 +208,7 @@ function Main({ initial, connectOnline }: { initial?: AppState; connectOnline?: 
       onNewGame={newPlayers}
     />
   );
+  }
 }
 
 interface GameScreenProps {

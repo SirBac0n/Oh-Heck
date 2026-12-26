@@ -53,9 +53,9 @@ class FakeConn implements Connection {
   }
 }
 
-function setup(players = ['Seth', 'Mom']) {
+function setup(players = ['Seth', 'Mom'], { takeoverDelay = 0 } = {}) {
   const clock = new FakeClock();
-  const room = new GameRoom('ABCDE', { clock, random: seededRandom(3), botDelay: 100 });
+  const room = new GameRoom('ABCDE', { clock, random: seededRandom(3), botDelay: 100, takeoverDelay });
   const conns = players.map((name, i) => {
     const c = new FakeConn(`c${i}`);
     room.connect(c);
@@ -165,8 +165,8 @@ describe('lobby', () => {
 });
 
 describe('a game in progress', () => {
-  function started(handSize = 2) {
-    const s = setup(['Seth', 'Mom']);
+  function started(handSize = 2, options: { takeoverDelay?: number } = {}) {
+    const s = setup(['Seth', 'Mom'], options);
     s.room.receive(s.conns[0]!, { type: 'setRules', rules: { ...HOUSE_RULES, maxHandSize: handSize } });
     s.room.receive(s.conns[0]!, { type: 'addBot' });
     s.room.receive(s.conns[0]!, { type: 'start' });
@@ -306,6 +306,47 @@ describe('a game in progress', () => {
     expect(back.welcome).toEqual({ type: 'welcome', seat: 1, token });
     expect(back.view.you).toBe(1);
     expect(conns[0]!.view.seats[1]).toMatchObject({ name: 'Mom', connected: true, botPlaying: false });
+  });
+
+  it('a dropped player keeps their seat for a minute before a bot plays for them', () => {
+    const { conns, room, clock } = started(3, { takeoverDelay: 60_000 });
+    room.disconnect(conns[1]!);
+    expect(conns[0]!.view.seats[1]).toMatchObject({ connected: false, botPlaying: false });
+    // Everyone else moves; Mom's turn waits for her while she's away for 30 seconds.
+    for (let i = 0; i < 300; i++) {
+      humansAct(room, [conns[0]!]);
+      clock.advance(100);
+    }
+    expect(conns[0]!.view.hand!.turn).toBe(1);
+    expect(conns[0]!.view.hand!.bids[1]).toBeNull();
+    // After the minute is up a bot steps in.
+    clock.advance(30_000);
+    expect(conns[0]!.view.seats[1]!.botPlaying).toBe(true);
+    clock.advance(100);
+    expect(conns[0]!.view.hand!.bids[1]).not.toBeNull();
+  });
+
+  it('a host who comes back within the minute keeps hosting and their seat', () => {
+    const { conns, room, clock } = started(3, { takeoverDelay: 60_000 });
+    const token = conns[0]!.welcome!.token;
+    room.disconnect(conns[0]!);
+    clock.advance(30_000);
+    expect(conns[1]!.view.hostSeat).toBe(0);
+    const back = new FakeConn('seth-again');
+    room.connect(back);
+    room.receive(back, { type: 'join', name: 'Seth', token });
+    clock.advance(60_000);
+    expect(back.view.hostSeat).toBe(0);
+    expect(back.view.seats[0]).toMatchObject({ connected: true, botPlaying: false });
+  });
+
+  it('hosting moves on once a dropped host has been gone a minute', () => {
+    const { conns, room, clock } = started(3, { takeoverDelay: 60_000 });
+    room.disconnect(conns[0]!);
+    clock.advance(59_000);
+    expect(conns[1]!.view.hostSeat).toBe(0);
+    clock.advance(2_000);
+    expect(conns[1]!.view.hostSeat).toBe(1);
   });
 
   it('opening your seat on a second device takes over from the first', () => {

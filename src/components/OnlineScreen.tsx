@@ -10,6 +10,8 @@ interface Props {
   initialCode?: string | null;
   /** Make the connection for a room (tests pass a fake). */
   connect?: (code: string) => RoomConnection;
+  /** Told when you enter or leave a room (the app marks the Online tab while you're in one). */
+  onRoomChange?: (code: string | null) => void;
 }
 
 function stored(key: string, fallback: string): string {
@@ -38,11 +40,16 @@ export function roomLink(code: string): string {
 /** Fixed (not re-created per render) so a room's connection isn't torn down while typing. */
 const defaultConnect = (code: string) => new RoomConnection(code);
 
-export function OnlineScreen({ initialCode = null, connect = defaultConnect }: Props) {
+export function OnlineScreen({ initialCode = null, connect = defaultConnect, onRoomChange }: Props) {
   const [code, setCode] = useState<string | null>(initialCode && isRoomCode(initialCode) ? initialCode : null);
   const [name, setName] = useState(() => stored(NAME_KEY, ''));
 
   useEffect(() => setRoomInUrl(code), [code]);
+  const roomChanged = useRef(onRoomChange);
+  useEffect(() => {
+    roomChanged.current = onRoomChange;
+  });
+  useEffect(() => roomChanged.current?.(code), [code]);
 
   if (!code) return <OnlineEntry name={name} setName={setName} onOpen={setCode} />;
   return <OnlineRoom key={code} code={code} name={name} setName={setName} connect={connect} onExit={() => setCode(null)} />;

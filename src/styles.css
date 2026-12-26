@@ -972,6 +972,19 @@ td.missed .cell-detail {
   border-color: var(--line);
   color: var(--text);
 }
+/* On the Online tab while you're in a room but looking at another tab. */
+.live-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: var(--made);
+  vertical-align: middle;
+}
+[hidden] {
+  display: none !important;
+}
 
 /* ---------- History & players pages ---------- */
 .page {
@@ -2417,13 +2430,14 @@ button.playing-card:disabled:not(.dim) {
 }
 
 /* ---------- Card table fits one screen (no page scrolling) ---------- */
-body:has(.play-screen) {
+body:has(.play-screen:not([hidden] *)) {
   height: 100vh;
   height: 100dvh;
   display: flex;
   flex-direction: column;
 }
-body:has(.play-screen) #root,
+body:has(.play-screen:not([hidden] *)) #root,
+#root .online-host:not([hidden]):has(.play-screen),
 #root .online:has(.play-screen) {
   flex: 1;
   min-height: 0;
@@ -2608,6 +2622,38 @@ body:has(.play-screen) #root,
     padding: 6px 8px 8px;
     gap: 6px;
   }
+  /* Your hand: no overlapping on a phone. More than 5 cards wrap onto two even rows, each card
+     as big as fits (capped by --hand-w so the rest of the table keeps its room). */
+  .play-screen .hand-cards {
+    /* The screen width less the table's 8px side padding. */
+    --fit-w: min(var(--hand-w), calc((100vw - 16px - (var(--cols) - 1) * 4px) / var(--cols)));
+    flex-wrap: wrap;
+    gap: 4px;
+    justify-content: center;
+    /* Exactly --cols cards per row, so the rows come out even. */
+    width: calc(var(--cols) * var(--fit-w) + (var(--cols) - 1) * 4px);
+    max-width: 100%;
+    margin-inline: auto;
+  }
+  .play-screen .hand-cards .playing-card {
+    --card-w: var(--fit-w);
+    font-size: calc(var(--card-w) * 0.28);
+    align-items: center;
+    padding-left: 0;
+  }
+  .play-screen .hand-cards .playing-card + .playing-card {
+    margin-left: 0;
+  }
+  /* Your turn to bid: the number pad says it all, so the "Your bid" line gives its room to the
+     list (still read out by screen readers). */
+  .play-screen:has(.bid-picker) .trick-status {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
   /* Header: round info, trump and two small buttons on one band. */
   .play-screen .practice-bar {
     flex-wrap: nowrap;
@@ -2745,11 +2791,11 @@ body:has(.play-screen) #root,
     gap: 6px;
   }
   /* A slimmer nav bar while a game is on screen. */
-  body:has(.play-screen) .nav-bar {
+  body:has(.play-screen:not([hidden] *)) .nav-bar {
     padding-top: 4px;
     padding-bottom: 4px;
   }
-  body:has(.play-screen) .nav-tab {
+  body:has(.play-screen:not([hidden] *)) .nav-tab {
     min-height: 34px;
     padding-top: 2px;
     padding-bottom: 2px;

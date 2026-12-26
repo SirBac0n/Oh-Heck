@@ -217,7 +217,7 @@ export function PlayTable(props: PlayTableProps) {
             {hand.phase === 'bidding' && yourTurn && (
               <BidPicker key={`${round.index}`} hand={hand} you={you} forbidden={props.forbiddenBid} onBid={props.onBid} />
             )}
-            <div className="hand-cards" role="group" aria-label="Your cards" style={{ '--n': Math.max(props.yourHand.length, 2) } as CSSProperties}>
+            <div className="hand-cards" role="group" aria-label="Your cards" style={handStyle(props.yourHand.length)}>
               {sortHand(props.yourHand, hand.trump).map((card) => {
                 const canPlay = yourTurn && hand.phase === 'playing' && props.legal.some((c) => sameCard(c, card));
                 return (
@@ -653,4 +653,17 @@ function HandResults(props: PlayTableProps & { wide: boolean }) {
       <ReadyBar {...props} />
     </section>
   );
+}
+
+/**
+ * Sizes for your hand. `--n` is the card count (wide screens: one overlapping row); `--cols` is
+ * how many go on a row on a phone, where more than 5 cards wrap onto two even rows instead of
+ * overlapping (10 cards: 5 + 5, 7 cards: 4 + 3).
+ */
+export function handColumns(count: number): number {
+  return count <= 5 ? Math.max(count, 1) : Math.ceil(count / 2);
+}
+
+function handStyle(count: number): CSSProperties {
+  return { '--n': Math.max(count, 2), '--cols': handColumns(count) } as CSSProperties;
 }

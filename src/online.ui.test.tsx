@@ -94,6 +94,31 @@ describe('online play', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
+  it('keeps you in the room and connected while you look at another tab', async () => {
+    const user = userEvent.setup();
+    const server = inMemoryServer();
+    render(<App initial={initialState} repository={new MemoryRepository()} connectOnline={server.connect} />);
+    await user.click(screen.getByRole('button', { name: 'Online' }));
+    await user.type(screen.getByLabelText('Your name'), 'Seth');
+    await user.click(screen.getByRole('button', { name: 'Start a new game' }));
+    const heading = await screen.findByRole('heading', { name: /^Game / });
+    const code = heading.textContent!.replace('Game ', '').trim();
+    await user.click(screen.getByRole('button', { name: 'Join game' }));
+    expect(await screen.findByText('(you)')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'History' }));
+    expect(screen.getByRole('heading', { name: `Game ${code}`, hidden: true })).not.toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Game history' })).toBeVisible();
+    const watcher = directPlayer(server.rooms.get(code)!, 'Mom');
+    expect(watcher.view().seats[0]).toMatchObject({ name: 'Seth', connected: true });
+    // The Online tab is marked so you can find your way back.
+    await user.click(screen.getByRole('button', { name: 'Online (game in progress)' }));
+    expect(screen.getByRole('heading', { name: `Game ${code}` })).toBeVisible();
+    expect(screen.getByText('(you)')).toBeInTheDocument();
+    expect(screen.getByText('Mom')).toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
   it('starts a game, fills seats with computer players, plays it out and offers a rematch', async () => {
     const user = userEvent.setup();
     const server = inMemoryServer();

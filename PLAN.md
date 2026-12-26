@@ -356,8 +356,16 @@ Dead tricks are now detected automatically (no manual dead-trick button needed o
 
 ### 10.6 Decisions
 
-- **Player leaves mid-game:** a bot takes over their seat immediately; if they reconnect, they
-  take the seat back (with the bot's tricks and bids so far kept).
+- **Player leaves mid-game:** tapping Leave hands the seat to a bot immediately; if they come
+  back, they take the seat back (with the bot's tricks and bids so far kept).
+- **Dropped connection (switched apps or tabs, lost signal):** the seat waits for them for
+  1 minute — play pauses on their turn and they stay host — before a bot plays for them and
+  hosting moves on. Reconnecting within the minute picks up as if nothing happened.
+- **Switching tabs in the app:** the Online screen stays open in the background (hidden), so
+  the connection and room survive a look at History or Players; the Online tab shows a green
+  dot while you're in a room.
+- **Your hand on a phone:** no overlapping cards; more than 5 wrap onto two even rows (10 cards:
+  5 + 5), each card as big as fits.
 - **Turn timers:** none — turns have no time limit, and the ready pauses have no timer either
   (the host can continue anyway).
 - **Joining:** anyone with the room link can join **without an account** (as a guest); signing
